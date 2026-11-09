@@ -49,6 +49,8 @@ void worker(void *)
             const auto &face=faces.front();
             quality=face_quality::evaluate(face.box.data(), face.box.size(), face.keypoint.data(), face.keypoint.size(),
                                            face.score, frame.width, frame.height, FACE_QUALITY_CONFIG);
+            quality=face_quality::evaluate_pixels(quality,rgb,size_t(frame.width)*frame.height*3,
+                                                   frame.width,frame.height,face.box.data(),FACE_QUALITY_CONFIG);
             if (quality.accepted) feat=model.run(img, face.keypoint);
         }
         const int64_t finished = esp_timer_get_time();
@@ -75,10 +77,11 @@ void worker(void *)
             first = false;
         }
         printf("],\"quality\":{\"accepted\":%s,\"status\":\"%s\",\"width_ratio\":%.3f,\"height_ratio\":%.3f,\"roll_degrees\":%.1f,\"yaw_ratio\":%.3f,\"nose_height_ratio\":%.3f,"
-               "\"min_width_ratio\":%.3f,\"min_height_ratio\":%.3f,\"max_roll_degrees\":%.1f}}\n",
+               "\"min_width_ratio\":%.3f,\"min_height_ratio\":%.3f,\"max_roll_degrees\":%.1f,\"laplacian_variance\":%.1f,\"mean_luma\":%.1f,\"clipped_ratio\":%.3f}}\n",
                quality.accepted ? "true":"false", quality.status, quality.width_ratio, quality.height_ratio,
                quality.roll_degrees, quality.yaw_ratio, quality.nose_height_ratio,
-               FACE_QUALITY_CONFIG.min_width_ratio, FACE_QUALITY_CONFIG.min_height_ratio, FACE_QUALITY_CONFIG.max_roll_degrees);
+               FACE_QUALITY_CONFIG.min_width_ratio, FACE_QUALITY_CONFIG.min_height_ratio, FACE_QUALITY_CONFIG.max_roll_degrees,
+               quality.laplacian_variance,quality.mean_luma,quality.clipped_ratio);
         fflush(stdout);
         funlockfile(stdout);
     }

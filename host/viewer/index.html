@@ -14,7 +14,7 @@
 <p id="quality" role="status">Đưa mặt lại gần và nhìn thẳng camera.</p>
 <p id="recognition">Đang chờ khuôn mặt...</p>
 <p id="device" role="status">Đang chờ trạng thái thiết bị...</p>
-<div class="enroll"><p>Quản lý nhân viên chưa khả dụng: cần Manager Mode xác thực khuôn mặt và kết nối máy chủ.</p><p id="people"></p></div>
+<div class="enroll"><p>Quản lý nhân viên tại địa chỉ Local control của ESP32, xác thực bằng khuôn mặt Manager. Viewer chỉ hiển thị chẩn đoán.</p></div>
 <script>
 document.querySelector('#camera').src='/stream';
 const overlay=document.querySelector('#boxes');
@@ -56,6 +56,7 @@ document.querySelector('#device').textContent=!device ? 'Đang chờ trạng th�
 const q=f?.quality;
 const qualityMessages={too_far:'Đưa mặt lại gần camera hơn',cropped:'Lùi nhẹ, giữ toàn bộ khuôn mặt trong ảnh',tilted:'Giữ đầu thẳng, không nghiêng sang vai',turned:'Nhìn thẳng camera, không quay mặt sang bên',pitch:'Đặt camera ngang tầm mắt, không cúi/ngửa',low_confidence:'Nhìn thẳng và tăng ánh sáng',invalid_landmarks:'Để camera thấy rõ mắt, mũi và miệng',embedding_failed:'Giữ mặt yên rồi thử lại',no_face:'Đưa một khuôn mặt vào camera',multiple_faces:'Chỉ một khuôn mặt trong khung hình'};
 const qualityText=document.querySelector('#quality');
+Object.assign(qualityMessages,{blurred:'Giữ khuôn mặt yên và kiểm tra camera lấy nét',exposure:'Điều chỉnh ánh sáng, tránh quá tối hoặc ngược sáng',invalid_pixels:'Ảnh camera không hợp lệ, hãy thử lại'});
 qualityText.textContent=stale ? 'Đang chờ camera...' : !q ? 'Firmware chưa gửi kiểm tra chất lượng mặt' : q.accepted ? 'Khuôn mặt đạt điều kiện: đủ gần, nhìn thẳng' : qualityMessages[q.status] || 'Khuôn mặt chưa đạt điều kiện';
 qualityText.style.color=q?.accepted && !stale ? '#4dff88' : '#ffb454';
 if(q && !stale && f.faces===1) qualityText.textContent+=` | Rộng ${Math.round(q.width_ratio*100)}% / tối thiểu ${Math.round(q.min_width_ratio*100)}% | Cao ${Math.round(q.height_ratio*100)}% / tối thiểu ${Math.round(q.min_height_ratio*100)}% | Nghiêng ${Math.abs(q.roll_degrees).toFixed(1)}° / tối đa ${q.max_roll_degrees}°`;
@@ -66,7 +67,6 @@ if(s.hybrid && r?.pending_events) document.querySelector('#recognition').textCon
 if(r?.event_status==='saved') document.querySelector('#recognition').textContent+=' | Đã lưu sự kiện nhận diện';
 if(r?.event_status==='clock_unready') document.querySelector('#recognition').textContent+=' | Chưa sẵn sàng ghi giờ: cần đồng bộ đồng hồ';
 if(r?.event_status==='storage_error') document.querySelector('#recognition').textContent+=' | LỖI: chưa lưu được chấm công';
-document.querySelector('#people').textContent='Bản danh sách chẩn đoán trên máy tính: '+(s.people.map(p=>`${p.name} (${p.samples} mẫu)`).join(', ') || 'Chưa có');
 document.querySelector('#ai').textContent=!f ? 'Waiting for MBF_S8_V1...' : s.face_age>5 ? 'AI result stale - check device' : f.faces===0 ? 'MBF_S8_V1: No face detected' : f.faces>1 ? 'Show only one face' : 'MBF_S8_V1 | Embedding: '+f.dimensions+' dimensions | Detect: '+f.detect_ms+' ms | Embed: '+f.embedding_ms+' ms';
 }catch(e){overlay.replaceChildren();document.querySelector('#status').textContent='Viewer disconnected';document.querySelector('#recognition').textContent='Mất kết nối viewer';}finally{busy=false;}}
 setInterval(refresh,250);refresh();

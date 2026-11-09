@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 
 MODEL = 'MBF_S8_V1'
 QUALITY_MESSAGES = {
+    'blurred': 'Giữ khuôn mặt yên và kiểm tra camera lấy nét.',
+    'exposure': 'Điều chỉnh ánh sáng, tránh quá tối hoặc ngược sáng.',
+    'invalid_pixels': 'Ảnh camera không hợp lệ, hãy thử lại.',
     'too_far': 'Đưa mặt lại gần camera hơn.',
     'cropped': 'Lùi nhẹ, giữ toàn bộ khuôn mặt trong ảnh.',
     'tilted': 'Giữ đầu thẳng, không nghiêng sang vai.',

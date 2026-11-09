@@ -67,6 +67,8 @@ ranges = {
     'min_eye_distance_ratio': (.01, .3), 'max_roll_degrees': (1, 45),
     'max_yaw_ratio': (.01, .5), 'min_nose_height_ratio': (0, .6),
     'max_nose_height_ratio': (.4, 1),
+    'min_laplacian_variance': (1, 10000), 'min_mean_luma': (1, 128),
+    'max_mean_luma': (128, 254), 'max_clipped_ratio': (.01, .95),
 }
 for key, (lower, upper) in ranges.items():
     value = quality.get(key)

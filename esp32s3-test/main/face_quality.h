@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace face_quality {
 struct Config {
@@ -9,11 +10,14 @@ struct Config {
     float min_detection_score=.85f, min_eye_distance_ratio=.09f;
     float max_roll_degrees=12.f, max_yaw_ratio=.18f;
     float min_nose_height_ratio=.30f, max_nose_height_ratio=.70f;
+    // Provisional camera thresholds; calibrate on Validation and lock before acceptance.
+    float min_laplacian_variance=40.f, min_mean_luma=25.f, max_mean_luma=235.f, max_clipped_ratio=.60f;
 };
 struct Result {
     const char *status="no_face";
     bool accepted=false;
     float width_ratio=0, height_ratio=0, roll_degrees=0, yaw_ratio=0, nose_height_ratio=0;
+    float laplacian_variance=0, mean_luma=0, clipped_ratio=0;
 };
 // Espressif landmark order: left eye, left mouth, nose, right eye, right mouth.
 // Frontalness is a 2-D landmark heuristic, not a calibrated 3-D pose/distance estimate.
@@ -48,5 +52,32 @@ inline Result evaluate(const int *box, size_t box_count, const int *landmarks, s
     if (out.nose_height_ratio<config.min_nose_height_ratio || out.nose_height_ratio>config.max_nose_height_ratio) { out.status="pitch"; return out; }
     out.status="ok"; out.accepted=true;
     return out;
+}
+
+inline Result evaluate_pixels(Result out,const uint8_t *rgb,size_t size,int width,int height,
+                              const int *box,const Config &config) {
+    if(!out.accepted) return out;
+    out.accepted=false; out.status="invalid_pixels";
+    if(!rgb || !box || width<3 || height<3 || size!=size_t(width)*height*3 ||
+       box[0]<0 || box[1]<0 || box[2]>width || box[3]>height || box[2]-box[0]<3 || box[3]-box[1]<3) return out;
+    auto luma=[&](int x,int y) {
+        const auto *pixel=rgb+(size_t(y)*width+x)*3;
+        return (77*int(pixel[0])+150*int(pixel[1])+29*int(pixel[2]))>>8;
+    };
+    double total=0,laplace=0,squared=0;
+    size_t count=0,clipped=0;
+    for(int y=box[1]+1;y<box[3]-1;y+=2) for(int x=box[0]+1;x<box[2]-1;x+=2) {
+        int value=luma(x,y);
+        int delta=luma(x-1,y)+luma(x+1,y)+luma(x,y-1)+luma(x,y+1)-4*value;
+        total+=value; laplace+=delta; squared+=double(delta)*delta; ++count;
+        if(value<16 || value>239) ++clipped;
+    }
+    if(!count) return out;
+    out.mean_luma=total/count; out.clipped_ratio=float(clipped)/count;
+    out.laplacian_variance=std::max(0.,squared/count-(laplace/count)*(laplace/count));
+    if(out.mean_luma<config.min_mean_luma || out.mean_luma>config.max_mean_luma ||
+       out.clipped_ratio>config.max_clipped_ratio) { out.status="exposure"; return out; }
+    if(out.laplacian_variance<config.min_laplacian_variance) { out.status="blurred"; return out; }
+    out.accepted=true; out.status="ok"; return out;
 }
 }
