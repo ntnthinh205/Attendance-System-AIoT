@@ -1,0 +1,316 @@
+"""Synthetic JPEG -> real isolated PostgreSQL -> authorized live website contracts."""
+from concurrent.futures import ThreadPoolExecutor
+import csv
+from datetime import datetime, time, timedelta
+import hashlib
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.db import connection, IntegrityError
+from django.test import Client, TransactionTestCase, override_settings
+from django.utils import timezone
+from fastapi.testclient import TestClient
+from PIL import Image
+from psycopg.conninfo import make_conninfo
+import psycopg
+
+from host.api.app import create_app
+from host.media import image_path
+from .models import (Attendance, AuditHistory, Correction, DeviceManagerSession, Employee,
+                     EmployeeActivity, Event, FaceTemplate, GallerySnapshot, ManagerOperation)
+from .retention import expire_images
+from .selectors import LOCAL_TZ
+from .services import AttendanceConflict, decide_correction, direct_edit, submit_correction
+
+
+def vector(index):
+    values = [0.] * 512
+    values[index] = 1.
+    return values
+
+
+class PipelineTests(TransactionTestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.media = self.root / 'private'
+        settings = override_settings(PRIVATE_MEDIA_ROOT=self.media)
+        settings.enable()
+        self.addCleanup(settings.disable)
+        today = timezone.localdate(timezone=LOCAL_TZ)
+        self.day = today - timedelta(days=today.weekday() + 7)
+        self.start = datetime.combine(self.day, time(8, 30), LOCAL_TZ)
+        self.end = datetime.combine(self.day, time(17, 30), LOCAL_TZ)
+        self.manager = self.person('manager', 0, role='manager')
+        self.worker = self.person('worker', 1)
+        self.other = self.person('other', 2)
+        params = connection.settings_dict
+        self.dsn = make_conninfo(dbname=params['NAME'], user=params['USER'], password=params['PASSWORD'],
+                                host=params['HOST'], port=params['PORT'] or '5432', **params['OPTIONS'])
+        self.api = TestClient(create_app(self.root / 'unused.json', self.dsn, 'synthetic-device-secret',
+                                        device_id='test-edge', media_root=self.media))
+        self.api.__enter__()
+        self.addCleanup(self.api.__exit__, None, None, None)
+        self.headers = {'Authorization': 'Bearer synthetic-device-secret'}
+        response = self.api.get('/v2/gallery', headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.revision = response.content[8:72].decode()
+        self.assertTrue(GallerySnapshot.objects.filter(pk=self.revision).exists())
+        image = BytesIO()
+        Image.new('RGB', (320, 240), (80, 120, 160)).save(image, 'JPEG')
+        self.jpeg = image.getvalue()
+        self.client.force_login(self.manager.user)
+        self.filters = {'from': self.day.isoformat(), 'to': self.day.isoformat(), 'employee_id':'worker'}
+
+    def person(self, identity, index, role='employee'):
+        user = get_user_model().objects.create_user(identity)
+        employee = Employee.objects.create(employee_id=identity, name=identity.title(), role=role, user=user)
+        active_from = self.start - timedelta(days=60)
+        EmployeeActivity.objects.create(employee=employee, valid_from=active_from)
+        FaceTemplate.objects.create(employee=employee, version=1, embedding=vector(index), created_at=active_from)
+        return employee
+
+    def metadata(self, **changes):
+        payload = dict(detection_id='test-detection', device_id='test-edge', detected_at=self.start.isoformat(),
+                       employee_id='worker', result='Recognized', score_type='similarity', score=.93,
+                       gallery_revision=self.revision)
+        payload.update(changes)
+        return payload
+
+    def send(self, metadata=None, image=None, headers=None):
+        return self.api.post('/api/edge/detections', headers=self.headers if headers is None else headers,
+                             data={'metadata': json.dumps(metadata or self.metadata(), separators=(',', ':'))},
+                             files={'image': ('capture.jpg', self.jpeg if image is None else image, 'image/jpeg')})
+
+    def post_manager(self, endpoint, data):
+        return self.api.post('/v2/manager/' + endpoint, json=data, headers=self.headers)
+
+    def login_manager(self):
+        response = self.post_manager('challenge', {'device_id':'test-edge', 'purpose':'login'})
+        self.assertEqual(response.status_code, 200, response.text)
+        assertion = dict(device_id='test-edge', challenge=response.json()['challenge'], employee_id='manager',
+                         employee_version=1, template_version=1, gallery_revision=self.revision)
+        response = self.post_manager('authenticate', assertion)
+        self.assertEqual(response.status_code, 200, response.text)
+        return {'device_id':'test-edge', 'session_token':response.json()['session_token']}
+
+    def test_complete_jpeg_commit_private_image_attendance_and_csv(self):
+        response = self.send()
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json(), {'detection_id':'test-detection','status':'committed'})
+        event = Event.objects.get()
+        self.assertEqual(event.schema_version, 2)
+        self.assertEqual(event.identity_id, self.worker.pk)
+        self.assertEqual(event.detected_at, self.start)
+        self.assertEqual(image_path(self.media, event.image_key).read_bytes(), self.jpeg)
+        self.assertEqual(event.image_hash, hashlib.sha256(self.jpeg).hexdigest())
+        response = self.client.get('/manager/detections/', self.filters)
+        self.assertContains(response, 'test-detection')
+        self.assertContains(response, '/manager/detections/test-detection/image/')
+        image = self.client.get('/manager/detections/test-detection/image/')
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.content, self.jpeg)
+        self.assertIn('no-store', image['Cache-Control'])
+        row, = self.client.get('/manager/attendance/', self.filters).context['page_obj']
+        self.assertEqual((row['check_in'],row['check_out'],row['count']), ('08:30:00','08:30:00',1))
+        rows = list(csv.reader(StringIO(self.client.get('/manager/attendance/export.csv', self.filters).content.decode())))
+        self.assertEqual(rows[1][3:5], [row['check_in'],row['check_out']])
+        self.assertEqual(rows[1][5], '; '.join(row['statuses']))
+
+    def test_concurrent_retry_and_content_conflicts_never_double_count(self):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = list(pool.map(lambda _: self.send(), range(4)))
+        self.assertEqual(sorted(response.status_code for response in responses), [200,200,200,201])
+        self.assertEqual(Event.objects.count(), 1)
+        self.assertEqual(Attendance.objects.get().detection_count, 1)
+        original = Event.objects.get().content_hash
+        self.assertEqual(self.send(self.metadata(score=.8)).status_code, 409)
+        self.assertEqual(Event.objects.get().content_hash, original)
+        self.assertEqual(Attendance.objects.get().detection_count, 1)
+
+    def test_out_of_order_utc_dates_and_late_events_preserve_corrections(self):
+        first = datetime.combine(self.day, time(0,30), LOCAL_TZ)
+        self.assertEqual(self.send(self.metadata(detected_at=self.end.isoformat())).status_code, 201)
+        self.assertEqual(self.send(self.metadata(detection_id='earlier', detected_at=first.isoformat())).status_code, 201)
+        record = Attendance.objects.get()
+        self.assertEqual((record.work_date,record.calculated_in,record.calculated_out), (self.day,first,self.end))
+        direct_edit(self.manager,self.worker,self.day,self.start,self.end,'Verified work hours',record.version)
+        earlier = datetime.combine(self.day,time(0,1),LOCAL_TZ)
+        self.assertEqual(self.send(self.metadata(detection_id='late',detected_at=earlier.isoformat())).status_code, 201)
+        record.refresh_from_db()
+        self.assertEqual(record.calculated_in, earlier)
+        self.assertEqual(record.effective_in,self.start)
+        self.assertTrue(record.is_corrected)
+        self.assertEqual(record.detection_count,3)
+        self.assertEqual(AuditHistory.objects.count(),1)
+        self.assertEqual(Event.objects.count(),3)
+
+    def test_unknown_device_auth_invalid_metadata_and_bad_images(self):
+        self.assertEqual(self.send(headers={}).status_code,401)
+        self.assertEqual(self.send(self.metadata(device_id='other-edge')).status_code,403)
+        self.assertEqual(self.send(self.metadata(gallery_revision='0'*64)).status_code,400)
+        self.assertEqual(self.send(self.metadata(detected_at=(timezone.now()+timedelta(days=1)).isoformat())).status_code,400)
+        self.assertEqual(self.send(self.metadata(employee_id=None)).status_code,400)
+        self.assertEqual(self.send(image=b'not a JPEG').status_code,415)
+        self.assertEqual(self.send(image=b'x'*32769).status_code,413)
+        large=self.metadata(detection_id='x'*96,employee_id='y'*63,device_id='z'*63)
+        large['extra']='x'*512
+        self.assertEqual(self.send(large).status_code,400)
+        self.assertEqual(Event.objects.count(),0)
+        response=self.send(self.metadata(employee_id=None,result='Unknown'))
+        self.assertEqual(response.status_code,201,response.text)
+        self.assertIsNone(Event.objects.get().identity_id)
+        self.assertFalse(Attendance.objects.exists())
+        self.assertContains(self.client.get('/manager/detections/', {'from':self.day.isoformat(),'to':self.day.isoformat()}),'Unknown')
+
+    def test_disk_and_database_failures_never_acknowledge_or_aggregate(self):
+        with patch('host.api.detections.psycopg.connect',side_effect=psycopg.OperationalError('synthetic outage')):
+            response=self.send()
+        self.assertEqual(response.status_code,503)
+        self.assertNotIn('detection_id',response.json())
+        with patch('host.api.detections.store_image',side_effect=OSError('synthetic disk failure')):
+            self.assertEqual(self.send().status_code,503)
+        self.assertFalse(Event.objects.exists())
+        self.assertFalse(Attendance.objects.exists())
+        self.assertEqual(self.send().status_code,201)
+
+    def test_employee_self_scope_staff_flag_and_private_image_permissions(self):
+        self.assertEqual(self.send().status_code,201)
+        worker_client=Client()
+        worker_client.force_login(self.worker.user)
+        own=worker_client.get('/me/attendance/', {'from':self.day.isoformat(),'to':self.day.isoformat()})
+        self.assertContains(own,'Worker')
+        self.assertNotContains(own,'Other')
+        self.assertEqual(worker_client.get('/me/attendance/',dict(self.filters,employee_id='other')).status_code,403)
+        for path in ['/manager/detections/','/manager/attendance/export.csv','/manager/detections/test-detection/image/']:
+            self.assertEqual(worker_client.get(path).status_code,403)
+        unlinked=get_user_model().objects.create_user('staff-only',is_staff=True,is_superuser=True)
+        worker_client.force_login(unlinked)
+        self.assertEqual(worker_client.get('/manager/').status_code,403)
+        anonymous=Client(enforce_csrf_checks=True)
+        self.assertEqual(anonymous.get('/manager/detections/test-detection/image/').status_code,302)
+        self.assertEqual(anonymous.post('/login/',{'username':'manager','password':'unknown'}).status_code,403)
+
+    def test_image_expiry_keeps_metadata_and_late_upload_does_not_extend_retention(self):
+        self.assertEqual(self.send().status_code,201)
+        event=Event.objects.get()
+        original_hash=event.content_hash
+        path=image_path(self.media,event.image_key)
+        Event.objects.update(image_expires_at=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(self.client.get('/manager/detections/test-detection/image/').status_code,410)
+        self.assertEqual(expire_images(),1)
+        event.refresh_from_db()
+        self.assertFalse(path.exists())
+        self.assertEqual(event.image_key,'')
+        self.assertIsNotNone(event.image_deleted_at)
+        self.assertEqual(event.content_hash,original_hash)
+        self.assertTrue(Attendance.objects.exists())
+        self.assertEqual(self.send().status_code,200)
+        self.assertFalse(path.exists())
+        old=self.start-timedelta(days=31)
+        response=self.send(self.metadata(detection_id='expired-upload',detected_at=old.isoformat()))
+        self.assertEqual(response.status_code,201,response.text)
+        expired=Event.objects.get(pk='expired-upload')
+        self.assertEqual(expired.image_expires_at,old+timedelta(days=30))
+        self.assertEqual(expired.image_key,'')
+
+    def test_correction_approval_rejection_and_audit_rollback_are_atomic(self):
+        self.assertEqual(self.send().status_code,201)
+        record=Attendance.objects.get()
+        correction=submit_correction(self.worker,self.day,self.start,self.end,'Missed final observation')
+        with self.assertRaises(AttendanceConflict):
+            submit_correction(self.worker,self.day,self.start,self.end,'Duplicate')
+        with self.assertRaises(PermissionDenied):
+            decide_correction(self.other,correction.pk,'approve',record.version)
+        with patch('attendance.services.AuditHistory.objects.create',side_effect=IntegrityError('synthetic audit failure')):
+            with self.assertRaises(IntegrityError):
+                decide_correction(self.manager,correction.pk,'approve',record.version)
+        correction.refresh_from_db(); record.refresh_from_db()
+        self.assertEqual(correction.status,'pending')
+        self.assertFalse(record.is_corrected)
+        self.assertFalse(AuditHistory.objects.exists())
+        decide_correction(self.manager,correction.pk,'approve',record.version)
+        correction.refresh_from_db(); record.refresh_from_db()
+        self.assertEqual(correction.status,'approved')
+        self.assertEqual(record.effective_out,self.end)
+        self.assertEqual(AuditHistory.objects.get().correction_id,correction.pk)
+        with self.assertRaises(AttendanceConflict):
+            decide_correction(self.manager,correction.pk,'reject',None,reason='Too late')
+        next_day=self.day+timedelta(days=1)
+        proposal=submit_correction(self.worker,next_day,self.start+timedelta(days=1),self.end+timedelta(days=1),'Missing day')
+        decide_correction(self.manager,proposal.pk,'reject',None,reason='Insufficient evidence')
+        self.assertFalse(Attendance.objects.filter(work_date=next_day).exists())
+        self.assertEqual(AuditHistory.objects.count(),1)
+
+    def test_manager_challenges_expiry_and_current_domain_authority(self):
+        credentials=self.login_manager()
+        response=self.post_manager('employees',credentials)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(response.json()['employees']),3)
+        self.assertNotIn('embedding',response.text)
+        DeviceManagerSession.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(self.post_manager('employees',credentials).status_code,401)
+        credentials=self.login_manager()
+        Employee.objects.filter(pk=self.manager.pk).update(role='employee')
+        self.assertEqual(self.post_manager('employees',credentials).status_code,403)
+        self.assertEqual(self.post_manager('challenge',{'device_id':'wrong-device','purpose':'login'}).status_code,403)
+
+    def test_manager_create_update_duplicate_face_and_retry_transactions(self):
+        credentials=self.login_manager()
+        change=dict(credentials,operation_id='create-one',action='create',employee_id='new-worker',expected_version=0,
+                    name='New Worker',role='employee',model='MBF_S8_V1',embedding=vector(3),username='new-worker',
+                    password='Synthetic-secure-value-839164!')
+        response=self.post_manager('change',change)
+        self.assertEqual(response.status_code,200,response.text)
+        result=response.json()
+        self.assertEqual(result['status'],'committed')
+        self.assertFalse(result['cache_applied'])
+        self.assertTrue(GallerySnapshot.objects.filter(pk=result['gallery_revision']).exists())
+        created=Employee.objects.get(employee_id='new-worker')
+        self.assertTrue(created.user.check_password(change['password']))
+        self.assertFalse(created.user.is_staff)
+        self.assertEqual(self.post_manager('change',change).json(),result)
+        self.assertEqual(ManagerOperation.objects.count(),1)
+        self.assertEqual(self.post_manager('change',dict(change,name='Changed')).status_code,409)
+        update=dict(credentials,operation_id='update-one',action='update',employee_id='new-worker',expected_version=1,
+                    name='Updated Worker',role='employee',model='MBF_S8_V1',embedding=vector(1))
+        self.assertEqual(self.post_manager('change',update).status_code,409)
+        self.assertEqual(created.templates.count(),1)
+        self.assertEqual(self.post_manager('change',dict(update,embedding=vector(4))).status_code,200)
+        created.refresh_from_db()
+        self.assertEqual((created.version,created.name),(2,'Updated Worker'))
+        self.assertEqual(list(created.templates.order_by('version').values_list('is_active',flat=True)),[False,True])
+        self.assertEqual(self.post_manager('change',dict(update,operation_id='stale',embedding=vector(5))).status_code,409)
+
+    def test_delete_requires_confirmation_fresh_same_manager_and_preserves_history(self):
+        self.assertEqual(self.send().status_code,201)
+        credentials=self.login_manager()
+        deletion=dict(credentials,operation_id='delete-one',action='delete',employee_id='worker',expected_version=1,
+                      confirmed=True,delete_proof='x'*43)
+        self.assertEqual(self.post_manager('change',dict(deletion,confirmed=False)).status_code,422)
+        self.assertEqual(self.post_manager('change',deletion).status_code,401)
+        challenge=self.post_manager('challenge',dict(credentials,purpose='delete',target_id='worker',target_version=1))
+        assertion=dict(credentials,challenge=challenge.json()['challenge'],employee_id='manager',employee_version=1,
+                       template_version=1,gallery_revision=self.revision)
+        self.assertEqual(self.post_manager('authenticate',dict(assertion,employee_id='worker')).status_code,403)
+        authenticated=self.post_manager('authenticate',assertion)
+        self.assertEqual(authenticated.status_code,200,authenticated.text)
+        self.assertEqual(self.post_manager('authenticate',assertion).status_code,401)
+        deletion['delete_proof']=authenticated.json()['delete_proof']
+        response=self.post_manager('change',deletion)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(self.post_manager('change',deletion).json(),response.json())
+        self.worker.refresh_from_db(); self.worker.user.refresh_from_db()
+        self.assertFalse(self.worker.is_active)
+        self.assertFalse(self.worker.user.is_active)
+        self.assertFalse(self.worker.templates.filter(is_active=True).exists())
+        self.assertIsNotNone(self.worker.activity.get().valid_to)
+        self.assertEqual(Event.objects.count(),1)
+        self.assertEqual(Attendance.objects.count(),1)
+        self.assertEqual(self.send().status_code,200)

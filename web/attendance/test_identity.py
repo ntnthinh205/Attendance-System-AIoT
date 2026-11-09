@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase
@@ -83,3 +84,23 @@ class IdentityTests(TestCase):
         with self.assertRaises(ProtectedError):
             employee.delete()
         self.assertEqual(Event.objects.count(), 1)
+
+    def test_new_manager_account_has_no_staff_privilege_and_existing_accounts_are_preserved(self):
+        import_face_gallery(self.path)
+        manager=bootstrap_manager(self.person['id'],'boss',password='Synthetic-bootstrap-secret-739215!')
+        self.assertEqual(manager.role,'manager')
+        self.assertTrue(manager.user.check_password('Synthetic-bootstrap-secret-739215!'))
+        self.assertFalse(manager.user.is_staff)
+        self.assertFalse(manager.user.is_superuser)
+        original=manager.user.password
+        with self.assertRaises(ValueError):
+            bootstrap_manager(self.person['id'],'boss',password='Different-bootstrap-secret-81235!')
+        manager.user.refresh_from_db()
+        self.assertEqual(manager.user.password,original)
+
+    def test_invalid_bootstrap_password_creates_no_orphan_account_or_manager(self):
+        import_face_gallery(self.path)
+        with self.assertRaises(ValidationError):
+            bootstrap_manager(self.person['id'],'boss',password='123')
+        self.assertFalse(get_user_model().objects.filter(username='boss').exists())
+        self.assertFalse(Employee.objects.filter(role='manager').exists())

@@ -8,7 +8,7 @@ import unittest
 import uuid
 
 from host.gallery.database import FaceDatabase
-from host.gallery.snapshot import gallery, HEADER, RECORD
+from host.gallery.snapshot import gallery, canonical_snapshot, HEADER, RECORD
 from host.api.app import create_app
 from fastapi.testclient import TestClient
 import psycopg
@@ -49,7 +49,9 @@ class HybridTests(unittest.TestCase):
         executable = self.root/'match-check'
         subprocess.run([compiler, '-std=c++17', '-I'+str(project/'main'), str(project/'tests/hybrid_match_check.cpp'), '-o', str(executable)], check=True, capture_output=True)
         gallery_file = self.root/'gallery.bin'
-        gallery_file.write_bytes(binary)
+        canonical, members, canonical_revision = canonical_snapshot([dict(employee_id='person-a', name='An',
+            role='manager', version=7, template_version=3, embedding=face()['embedding'])])
+        gallery_file.write_bytes(canonical)
         subprocess.run([str(executable), str(gallery_file)], check=True, capture_output=True)
         other, _, next_revision = gallery(self.db, threshold=.6)
         self.assertNotEqual(revision, next_revision)

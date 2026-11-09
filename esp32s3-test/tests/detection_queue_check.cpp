@@ -1,0 +1,35 @@
+#include "detection_queue.h"
+#include <cassert>
+#include <string>
+#include <vector>
+int main() {
+    using namespace detection_queue;
+    Queue queue;
+    std::vector<uint8_t> payload(PAYLOAD_BYTES), jpeg(JPEG_BYTES,42);
+    std::string metadata(METADATA_BYTES,'m');
+    assert(!queue.push("unavailable","x",1,jpeg.data(),1));
+    queue.initialize(payload.data());
+    assert(!queue.push("oversized",metadata.data(),METADATA_BYTES+1,jpeg.data(),1));
+    assert(!queue.push("oversized","x",1,jpeg.data(),JPEG_BYTES+1));
+    for(size_t i=0;i<CAPACITY;++i) {
+        std::string id="event-"+std::to_string(i);
+        assert(queue.push(id.c_str(),metadata.data(),metadata.size(),jpeg.data(),jpeg.size()));
+    }
+    auto before=payload;
+    assert(!queue.push("overflow","y",1,jpeg.data(),1));
+    assert(before==payload && queue.size()==20);
+    assert(!queue.acknowledge("different") && !queue.acknowledge(nullptr));
+    assert(std::string(queue.front()->id)=="event-0" && queue.size()==20);
+    assert(queue.acknowledge("event-0"));
+    assert(!queue.acknowledge("event-0"));
+    assert(queue.push("wrapped","z",1,jpeg.data(),1));
+    for(size_t i=1;i<CAPACITY;++i) {
+        std::string id="event-"+std::to_string(i);
+        assert(std::string(queue.front()->id)==id);
+        assert(queue.front()->metadata_size==512 && queue.front()->jpeg_size==32768);
+        assert(queue.acknowledge(id.c_str()));
+    }
+    assert(std::string(queue.front()->id)=="wrapped");
+    assert(*queue.metadata()=='z' && *queue.image()==42);
+    assert(queue.acknowledge("wrapped") && !queue.front() && !queue.size());
+}

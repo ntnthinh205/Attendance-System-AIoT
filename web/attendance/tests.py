@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from host.gallery.database import FaceDatabase
 from host.api.app import create_app
 
-from .models import Event
+from .models import Employee, Event
 from .selectors import LOCAL_TZ, observation_labels
 
 
@@ -48,6 +48,7 @@ class EspPostgresWebTests(TransactionTestCase):
                       'source': 'edge', 'similarity': .91, 'timestamp': int(self.capture.timestamp()),
                       'time_quality': 'system_clock', 'uptime_ms': 12345}
         manager = get_user_model().objects.create_user('integration-manager', password='test-password-123', is_staff=True)
+        Employee.objects.create(employee_id='legacy-test-manager', name='Legacy Test Manager', role='manager', user=manager)
         self.client.force_login(manager)
 
     def send(self, event=None):
@@ -99,7 +100,7 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertContains(response, self.event['event_id'])
         self.assertEqual(len(self.client.get('/manager/attendance/').context['page_obj']), 0)
 
-    def test_daily_min_max_uses_local_capture_date_and_survives_api_restart(self):
+    def test_legacy_times_survive_restart_without_inventing_complete_attendance(self):
         # Two UTC dates belong to one work date in UTC+07:00.
         first = datetime(2026, 10, 25, 17, 30, tzinfo=dt_timezone.utc)
         last = datetime(2026, 10, 26, 10, 30, tzinfo=dt_timezone.utc)
@@ -107,10 +108,9 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertEqual(self.send(dict(self.event, event_id='earlier', timestamp=int(first.timestamp()))).status_code, 200)
         self.assertEqual(self.send(dict(self.event, event_id='unsynced', timestamp=None, time_quality='unsynced')).status_code, 200)
         response = self.client.get('/manager/attendance/', {'from': '2026-10-26', 'to': '2026-10-26'})
-        row, = response.context['page_obj']
-        self.assertEqual((row['first_seen'], row['last_seen'], row['count']), (first, last, 2))
-        self.assertContains(response, '00:30:00')
-        self.assertContains(response, '17:30:00')
+        self.assertEqual(len(response.context['page_obj']), 0)
+        self.assertEqual(Event.objects.get(pk='earlier').detected_at, first)
+        self.assertEqual(Event.objects.get(pk=self.event['event_id']).detected_at, last)
         self.api.__exit__(None, None, None)
         self.api.__enter__()
         self.assertEqual(self.send(dict(self.event, timestamp=int(last.timestamp()))).status_code, 200)
@@ -166,7 +166,7 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertEqual(self.send(dict(unknown, result='other')).status_code, 422)
         self.assertEqual(Event.objects.count(), 1)
 
-    def test_csv_uses_same_rows_and_permissions_as_page(self):
+    def test_legacy_events_stay_out_of_canonical_csv_and_formula_escaping(self):
         import csv
         import io
         self.assertEqual(self.send().status_code, 200)
@@ -177,14 +177,14 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertIn('no-store', response['Cache-Control'])
         rows = list(csv.reader(io.StringIO(response.content.decode())))
         self.assertEqual(rows[0], ['Employee ID', 'Name', 'Date', 'Check-in', 'Check-out', 'Status'])
-        self.assertEqual(rows[1][1], "'=UNTRUSTED()")
-        self.assertEqual(rows[1][3:5], ['07:30:00', '07:30:00'])
-        page_row, = self.client.get('/manager/attendance/', filters).context['page_obj']
-        self.assertEqual(rows[1][5], '; '.join(page_row['labels']))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(self.client.get('/manager/attendance/', filters).context['page_obj']), 0)
+        from .exports import attendance_csv
         for unsafe in ['+1', '-1', '@SUM(A1)', '\tname', '\rname', '\nname', '  =1']:
             with self.subTest(name=unsafe):
-                Event.objects.update(employee_name=unsafe)
-                exported = self.client.get('/manager/attendance/export.csv', filters)
+                exported = attendance_csv([{'employee': {'id':'test','name':unsafe}, 'date_iso':'2026-10-26',
+                                            'check_in':'08:30:00','check_out':'17:30:00','statuses':['Đúng giờ']}],
+                                           self.capture.date(),self.capture.date())
                 escaped = list(csv.reader(io.StringIO(exported.content.decode())))[1][1]
                 self.assertEqual(escaped, "'" + unsafe)
         self.assertEqual(self.client.get('/manager/attendance/export.csv', {'from': 'bad'}).status_code, 400)

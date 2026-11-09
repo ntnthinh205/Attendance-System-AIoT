@@ -3,6 +3,7 @@
 #include <string>
 #include <cassert>
 #include <cmath>
+#include <vector>
 int main() {
     face_quality::Config config;
     std::array<int,4> box={80,40,240,220};
@@ -11,6 +12,17 @@ int main() {
     auto accepted=check(box,frontal);
     assert(accepted.accepted && std::string(accepted.status)=="ok");
     assert(std::fabs(accepted.nose_height_ratio-.5f)<.001f);
+    std::vector<uint8_t> pixels(320*240*3,128);
+    auto pixel_check=[&] { return face_quality::evaluate_pixels(accepted,pixels.data(),pixels.size(),320,240,box.data(),config); };
+    assert(std::string(pixel_check().status)=="blurred");
+    std::fill(pixels.begin(),pixels.end(),0);
+    assert(std::string(pixel_check().status)=="exposure");
+    std::fill(pixels.begin(),pixels.end(),255);
+    assert(std::string(pixel_check().status)=="exposure");
+    for(int y=0;y<240;++y) for(int x=0;x<320;++x) for(int channel=0;channel<3;++channel)
+        pixels[(y*320+x)*3+channel]=80+((x/3+y/3)%2)*80;
+    assert(pixel_check().accepted);
+    assert(!face_quality::evaluate_pixels(accepted,pixels.data(),1,320,240,box.data(),config).accepted);
     std::array<int,4> small={130,90,190,150};
     assert(std::string(check(small,frontal).status)=="too_far");
     auto crop=box; crop[0]=0;

@@ -45,6 +45,7 @@ int main(int argc,char **argv) {
     auto result=hybrid_core::edge_match(input,bytes.data());
     std::cout<<result.status<<" "<<result.id<<"\n";
     if (result.status!="matched" || result.id!="person-a") return 3;
+    assert(result.manager && result.version==7 && result.template_version==3);
     std::fill(input.vector,input.vector+512,0.f); input.vector[511]=1;
     if (hybrid_core::edge_match(input,bytes.data()).status!="unknown") return 4;
     auto duplicate=bytes;

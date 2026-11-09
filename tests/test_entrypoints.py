@@ -58,7 +58,7 @@ class LauncherTests(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_host_commands_use_packages_and_forward_arguments(self):
-        for command, module in [('api', 'host.api'), ('viewer', 'host.viewer')]:
+        for command, module in [('api', 'host.api'), ('viewer', 'host.viewer'), ('web', 'host.web')]:
             result = self.run_launcher(command, '--help')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), ['-m', module, '--help'])

@@ -25,7 +25,7 @@ class Device:
         time.sleep(.1)
         if Path(sys.argv[sys.argv.index('--database')+1]+'.unplug').exists():
             raise serial.SerialException('simulated disconnect')
-        face = dict(model='MBF_S8_V1', faces=1, dimensions=2, embedding=[1.,0.], boxes=[])
+        face = dict(model='MBF_S8_V1', faces=1, dimensions=512, embedding=[1.]+[0.]*511, boxes=[])
         if Path(sys.argv[sys.argv.index('--database')+1]+'.quality').exists():
             face['quality'] = dict(accepted=False, status='too_far')
         output = b'@CAMERA:/9j/2Q==\\n@FACE:' + json.dumps(face).encode() + b'\\n'
@@ -79,6 +79,9 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(status['recognition']['status'], 'unavailable')
                 self.assertFalse(status['enrollment_enabled'])
                 self.assertNotIn('embedding', status['face'])
+                with self.assertRaises(urllib.error.HTTPError) as vectors:
+                    urlopen(base+'/face')
+                self.assertEqual(vectors.exception.code, 410)
                 Path(str(path)+'.unplug').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
