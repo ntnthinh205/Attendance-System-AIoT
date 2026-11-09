@@ -1,183 +1,157 @@
 # How the project works
 
-Start here if you have not worked with this project before. The project records
-when a person is observed by an ESP32 camera, stores those events on a computer,
-and displays daily attendance observations on a website.
+This guide describes the canonical V3 source implementation. See
+[PIPELINE_PROGRESS.md](PIPELINE_PROGRESS.md) for what has actually been deployed
+and verified. The authority is `web/Report.pdf`, SRS v1.2, protected by `AGENTS.md`.
+The retained ESP32-S3 is a development target, not classic ESP32-CAM acceptance.
 
-The authoritative requirements are `web/Report.pdf`, SRS v1.2. `AGENTS.md` protects
-the architecture. `web/docs/SRS_REVIEW.md` lists missing requirements; a folder
-refactor does not implement or waive them.
+## Components and connections
 
-## 1. Three programs and one database
-
-| Component | Runs on | Main job | Default connection |
+| Component | Where it runs | Responsibility | Connection |
 |---|---|---|---|
-| Firmware | ESP32-S3 development board | Capture, face quality, embedding, identity matching, queue | USB to viewer; Wi-Fi to API |
-| Device API | Your server computer | Distribute gallery; validate and store uploaded events | TCP 8766 |
-| USB viewer | Computer physically connected to board | Display live camera, quality and board results | TCP 8765, loopback by default |
-| Django website | Your server computer | Login, event history, daily min/max/status and CSV | TCP 8000, loopback by default |
-| PostgreSQL | Docker on your server computer in the supplied setup | Persist events and Django accounts/sessions | Host 127.0.0.1:55432 → container 5432 |
+| Firmware | ESP32-S3 development board | Capture, quality, embedding, identity matching, presence, pending queue | Wi-Fi HTTPS to device API; USB diagnostics |
+| Local Manager page | Served by ESP32; opened in a LAN browser | Manager face authentication and employee management | Private LAN HTTP to the board; board calls server HTTPS |
+| Device API | Server computer | Validate uploads, canonical gallery, Manager authority and identity transactions | HTTPS 8766; PostgreSQL |
+| Attendance website | Server computer | Employee self-service, Manager history/corrections/audit/CSV | HTTPS 8000; same PostgreSQL |
+| Image deadline worker | Server computer | Delete expired private images while retaining metadata | Same PostgreSQL and private image directory |
+| USB viewer | Computer connected to board | Read-only camera, quality, match and synchronization status | USB; loopback HTTP 8765 |
+| PostgreSQL | Docker on server computer in supplied setup | Canonical identities/templates, detections, attendance, accounts, corrections and audit | Host loopback 55432 to container 5432 |
 
-In local development, the server computer and the USB computer can be the same
-laptop. Recognition still happens on the board. A USB cable does not make the
-laptop the recognizer, and opening the website does not run the camera model.
+The laptop may host all computer-side components. The USB viewer is optional for
+attendance; it neither performs recognition nor holds the authoritative gallery.
+The ESP32 never connects directly to PostgreSQL. A browser does not run the model.
 
 ```mermaid
 flowchart LR
-    Camera[Camera] --> AI[ESP32: quality, detection and embedding]
-    AI --> Match[ESP32: match against local gallery]
-    Match --> Queue[ESP32: presence event queue]
-    Queue -->|Wi-Fi: POST /v1/events| API[host/api: FastAPI]
-    API -->|Commit, then ACK| DB[(PostgreSQL: hybrid_events)]
-    Web[web/attendance: Django] -->|Read the same database| DB
-    Browser[Manager browser: history, daily summary, CSV] --> Web
-    Faces[Server faces.json] --> Gallery[host/gallery: versioned binary snapshot]
-    Gallery --> API
-    API -->|Wi-Fi: GET /v1/gallery| Match
-    Camera -->|USB: camera frames| Viewer[host/viewer: read-only viewer]
-    Match -->|USB: face/result messages| Viewer
+    Camera --> AI[ESP32 quality, embedding and matching]
+    Cache[ESP32 verified gallery] --> AI
+    AI --> Presence[Presence state and PSRAM JPEG queue]
+    Presence -->|HTTPS multipart detection| API[FastAPI device API]
+    API -->|Private JPEG, commit then ACK| Media[Private images]
+    API --> DB[(Canonical PostgreSQL)]
+    DB -->|Publish V3 snapshot| API
+    API -->|HTTPS gallery| Cache
+    Local[Local Manager browser] -->|LAN, fresh face at camera| Edge[ESP32 Manager state]
+    Edge -->|HTTPS session and employee transaction| API
+    Web[Employee and Manager website] -->|Read records, atomic corrections and audit| DB
+    Browser[Web browser] -->|HTTPS| Web
+    Worker[Image deadline worker] --> DB
+    Worker -->|Delete by capture deadline| Media
+    Camera -->|USB camera and status| Viewer[Read-only viewer]
 ```
 
-The diagram describes the **current implementation**, which uploads event
-metadata only. The SRS also requires detection JPEGs, their retention, full domain
-roles, corrections and audit. Those features remain incomplete.
+## Main folders and files
 
-## 2. Folder map
+| Path | What to change here |
+|---|---|
+| `AGENTS.md`, `web/Report.pdf` | Architecture rules and requirements baseline; never silently override |
+| `run-local.sh`, `.env` | Consistent launch and private database/TLS/device configuration |
+| `compose.yaml` | PostgreSQL service and durable named volume |
+| `host/paths.py` | Stable absolute private-data paths |
+| `host/api/app.py`, `cli.py`, `schemas.py` | API construction, authorization, bounded HTTP input and validated contracts |
+| `host/api/detections.py` | JPEG detection transaction, idempotency and automatic attendance min/max |
+| `host/api/gallery.py` | Publish complete canonical snapshots under roster lock |
+| `host/api/manager.py` | Device-bound Manager sessions, reauthentication and canonical identity/account changes |
+| `host/api/storage.py` | Explicit old metadata-only event compatibility; never invent missing images/times |
+| `host/gallery/snapshot.py` | V3 binary format/checksum/policy/versions; legacy V2 compatibility |
+| `host/gallery/database.py` | Legacy file validation/import helpers; never a recognition server fallback |
+| `host/media.py` | Bounded JPEG validation, safe private paths and durable writes |
+| `host/tls.py`, `host/web.py`, `host/dev_tls.py` | Shared HTTPS settings, Django ASGI launch and development certificates |
+| `host/viewer/app.py`, `index.html` | USB receiver and read-only diagnostic page; no face-vector exposure |
+| `esp32s3-test/main/app_main.c`, `camera_stream.c` | Firmware startup, camera and USB transport |
+| `esp32s3-test/main/face_embedding.cpp`, `face_quality.h` | On-device single-face quality gate and MBF embedding |
+| `esp32s3-test/main/hybrid_match.h` | Canonical gallery contract, matching and continuous-presence state |
+| `esp32s3-test/main/detection_queue.h` | Fixed 20-record PSRAM metadata/JPEG queue; exact ACK removal |
+| `esp32s3-test/main/hybrid_recognition.cpp` | Capture-time records, independent network task, synchronization and telemetry |
+| `esp32s3-test/main/local_manager.*` | Device local page, fresh capture/session state, attendance pause and employee workflow |
+| `esp32s3-test/tools/prepare_hybrid.py` | Validate exported gallery/private config and generate build headers |
+| `esp32s3-test/face_quality.json` | Quality thresholds; provisional until measured Validation calibration |
+| `web/attendance/models.py`, `migrations/` | Shared canonical schema and additive schema changes |
+| `web/attendance/identity.py`, `management/commands/` | Explicit deployment import/bootstrap/export and image-expiry commands |
+| `web/attendance/permissions.py`, `forms.py` | Active domain-role checks and user-input validation |
+| `web/attendance/services.py` | Transactional correction submission, approval/rejection and direct edits with audit |
+| `web/attendance/selectors.py`, `exports.py` | Canonical effective attendance/status rows shared by HTML and CSV |
+| `web/attendance/views.py`, `templates/` | Authorized website routes and live HTML |
+| `web/attendance/retention.py` | Capture-based image expiry, orphan cleanup and retry-safe deletion |
+| `web/config/base.py`, `settings.py`, `urls_live.py` | Shared presentation settings and real PostgreSQL/auth routes |
+| `web/config/preview_settings.py`, `urls.py`, `web/frontend/` | Isolated synthetic preview plus reusable templates/assets |
+| `tests/`, `esp32s3-test/tests/`, `web/attendance/test*.py` | Host contracts, native firmware behavior and PostgreSQL/web integration checks |
+| `docs/SETUP.md`, `HTTPS.md`, `LOCAL_MANAGER_PROTOCOL.md` | Operational setup, TLS and local Manager protocol |
 
-```text
-Attendance-System-AIoT/
-├── AGENTS.md                    Architecture and preservation rules
-├── README.md                    Short entry point and daily commands
-├── run-local.sh                 Loads .env and starts one selected program
-├── compose.yaml                 Local PostgreSQL container and durable volume
-├── requirements.txt             Host + website runtime dependencies
-├── requirements-dev.txt         Existing test dependencies
-├── .env.example                 Public template for local database/web settings
-├── docs/
-│   ├── SETUP.md                 Configure, run, verify and troubleshoot
-│   ├── CODEBASE.md              This guide
-│   └── REFACTOR.md              Old/new paths, patterns and compatibility
-├── host/                        Python code that runs on the computer
-│   ├── paths.py                 Shared absolute locations for existing data files
-│   ├── api/
-│   │   ├── __main__.py          python -m host.api
-│   │   ├── cli.py               Read CLI/config and start Uvicorn
-│   │   ├── app.py               FastAPI factory, auth, limits and routes
-│   │   ├── schemas.py           Request/ACK validation with Pydantic
-│   │   └── storage.py           PostgreSQL transaction and retry handling
-│   ├── gallery/
-│   │   ├── database.py          Validate/read legacy face JSON; setup/test utilities
-│   │   └── snapshot.py          Produce the MBF512V2 binary for the board
-│   └── viewer/
-│       ├── __main__.py          python -m host.viewer
-│       ├── app.py               Serial reader and read-only HTTP server
-│       └── index.html           Viewer markup, styling and browser JavaScript
-├── esp32s3-test/                 Existing ESP-IDF S3 project; build paths retained
-│   ├── main/                    Firmware C/C++ and component CMake configuration
-│   ├── tools/prepare_hybrid.py  Build-time gallery/private-header generator
-│   ├── tests/                   Native C++ checks and legacy test discovery adapter
-│   ├── sdkconfig                Current S3 build configuration
-│   ├── partitions.csv           Existing S3 flash layout
-│   ├── face_quality.json        Camera/pose quality thresholds
-│   ├── edge_config.example.json Public device configuration template
-│   ├── hybrid_server.py         Old API command/import compatibility adapter
-│   ├── camera_viewer.py         Old viewer command/import compatibility adapter
-│   ├── face_database.py         Old import compatibility adapter
-│   └── hybrid_gallery.py        Old import compatibility adapter
-├── web/                         Conventional Django project
-│   ├── Report.pdf               Approved requirements baseline
-│   ├── manage.py                Django management command entry point
-│   ├── config/
-│   │   ├── base.py              Common UI/middleware settings; no secrets/database
-│   │   ├── settings.py          Real PostgreSQL/auth configuration
-│   │   ├── preview_settings.py  Isolated synthetic UI demo configuration
-│   │   ├── urls_live.py         Real website routes
-│   │   └── urls.py              Synthetic preview routes
-│   ├── attendance/
-│   │   ├── models.py           Persistent Event schema
-│   │   ├── migrations/         Ordered schema changes; never edit applied migrations
-│   │   ├── forms.py            Shared date/identity filter validation
-│   │   ├── selectors.py        Queries, local-date min/max and status rules
-│   │   ├── exports.py          CSV rendering and formula escaping
-│   │   ├── views.py            Authentication, permissions and HTTP responses
-│   │   ├── templates/          Live login/history/attendance HTML
-│   │   └── tests.py            PostgreSQL/API/web integration tests
-│   ├── frontend/               Shared UI assets/templates + separate preview adapter
-│   └── docs/                   Detailed specifications and SRS gap review
-└── tests/                      Canonical Python and firmware-contract regression tests
-```
+Old Python scripts under `esp32s3-test/` are small compatibility adapters. New host
+logic belongs in `host/`; firmware paths remain stable for ESP-IDF and the existing
+partition map. Do not move private files just because code was reorganized.
 
-Private/generated directories are deliberately excluded from this source tree:
-`.env`, `.venv/`, `.tools/`, `esp32s3-test/edge_config.json`,
-`esp32s3-test/faces.json`, `esp32s3-test/build/`, and `managed_components/`.
-The refactor keeps these at their existing locations.
+## Follow a detection
 
-## 3. Follow one face through the system
+1. The camera timestamps a 320×240 JPEG. The AI task decodes it, requires one clear
+   face, checks pose/size/exposure/sharpness, and embeds it with MBF_S8_V1.
+2. The board compares that vector with its verified local gallery, online or
+   offline. Manager authentication/enrollment uses this same AI without creating
+   attendance. Mode transitions reject frames captured during those modes.
+3. Presence permits one event per continuous identity. Two seconds of actual
+   no-face observations or a valid identity change rearms it. Invalid/multiple
+   faces neither create records nor count as absence.
+4. If capture time is ready and the bounded queue has space, the board stores the
+   original JPEG and metadata once with a stable Detection ID. Queue-full/clock/
+   image-size errors are explicit; older pending entries remain intact.
+5. An independent network task sends multipart metadata/JPEG over verified HTTPS.
+   The API validates device identity, image, time, snapshot and employee activity,
+   durably writes the private image, then commits the detection and attendance.
+6. Only the exact committed ACK removes the queue head. Same ID/content is a
+   retry; changed content under that ID is a conflict. Unknown remains history,
+   never attendance. Late uploads use capture date in UTC+07:00 and preserve
+   approved effective times.
+7. The website reads the same PostgreSQL records. Employees see only their own
+   attendance and submit corrections. Managers see history/images, decide
+   corrections, edit with atomic audit and export the same effective values.
+8. Images expire 30 days after capture, including late uploads. The Manager-only
+   image view refuses expired reads; the deadline worker deletes files and keeps
+   detection/attendance/audit metadata.
 
-1. `esp32s3-test/main/app_main.c` starts recognition and camera capture.
-2. `camera_stream.c` captures 320×240 JPEGs, sends frames to the AI task and sends
-   a preview over USB. `face_embedding.cpp` detects exactly one acceptable face
-   and generates a 512-number MBF embedding. `face_quality.h` holds quality rules.
-3. `hybrid_match.h` compares the embedding against the board's local gallery.
-   Its presence state permits one event per continuous presence; two seconds of
-   no-face observations or a valid identity change permit another event.
-4. `hybrid_recognition.cpp` saves a recognized/Unknown event when its clock is
-   ready. An independent network task uploads pending events and downloads gallery
-   snapshots. The laptop/server does not perform the recognition operation.
-5. `host/api/schemas.py` validates an upload. `app.py` checks its device Bearer
-   token and body limits. `storage.py` preserves its canonical payload and writes
-   `hybrid_events` in PostgreSQL. ACK is returned only after the transaction commits.
-   Same ID/same content is a retry; changed content under that ID is a conflict.
-6. `web/attendance/models.py` maps the same table into Django. `selectors.py`
-   groups recognized events by capture date in `Asia/Ho_Chi_Minh`, calculates
-   min/max and labels, and excludes Unknown/unsynced events from attendance.
-   `views.py` serves the page; `exports.py` renders the same observations as CSV.
+## Employee management
 
-In parallel, `host/viewer/app.py` reads USB `@CAMERA`, `@FACE` and `@MATCH`
-messages. The browser HTML displays them and hides stale/invalid results. A saved
-event on the device and a committed/ACKed event on the server are different states.
+PostgreSQL owns Employee and Face Data. The local ESP32 page owns the operational
+interface and face authorization. Initial deployment explicitly imports existing
+samples and maps a chosen enrolled Manager to a named account. Staff flags do not
+establish a business role. The bootstrap can create a dedicated non-staff account
+atomically; it cannot choose which person is the boss.
 
-## 4. Where data lives
+For operational changes, authenticate a fresh Manager face at the board, then
+capture the employee face for add/update. Delete requires confirmation and a fresh
+Manager reauthentication bound to the exact target/version. A session expires
+locally and on the server after 180 seconds idle; status polling does not renew it.
+Offline CRUD cannot claim success. A database commit and an applied device cache
+are distinct states, with separate retry feedback. Deactivation preserves history.
+There is no employee/face CRUD in the attendance website or USB viewer.
 
-| Data | Current location | Read/write responsibility |
-|---|---|---|
-| Database credentials / Django secret | Root `.env` | Launcher loads them; never commit or log |
-| Device Wi-Fi / API token / API URL | `esp32s3-test/edge_config.json` | API reads token; build embeds device settings |
-| Server face templates | `esp32s3-test/faces.json` | Gallery code reads and validates; not currently in PostgreSQL |
-| Board gallery | Embedded firmware plus valid cached snapshot | Board validates/checksums and replaces snapshot after successful commit |
-| Pending events | Legacy NVS metadata queue on board | Device retries until matching server ACK; JPEG/PSRAM queue still missing |
-| Committed events | PostgreSQL table `hybrid_events` | FastAPI writes; Django reads |
-| Web accounts/sessions | PostgreSQL Django auth/session tables | Django handles authentication |
-| Preview records | Synthetic fixtures and ephemeral preview sessions | Preview only; never live attendance |
+## Data locations
 
-`host/paths.py` anchors private face/device paths to the repository directory,
-so running an old script from another working directory does not create a new
-face database somewhere else. Moving code has not moved or migrated your data.
+| Data | Location |
+|---|---|
+| Credentials and connection settings | Ignored root `.env` and `esp32s3-test/edge_config.json` |
+| Preserved import samples | Ignored `esp32s3-test/faces.json`; not the new pipeline authority |
+| Canonical employees/templates and history | PostgreSQL and its persistent Docker volume |
+| Firmware initial gallery | Ignored `esp32s3-test/gallery_snapshot.bin`, exported from PostgreSQL |
+| Applied board cache / old pending metadata | Existing NVS partition; never erase to resolve an update |
+| New pending JPEG/metadata | PSRAM only, fixed 650-KiB payload; no power-loss recovery requirement |
+| Private images and TLS material | Ignored `var/private-media/` and `var/tls/` |
+| Rollout backup | Ignored `var/backups/`; keep access restricted |
+| Preview data | Synthetic demo fixtures/sessions only |
 
-## 5. Patterns used, and where to make changes
+## Patterns and maintenance
 
-These are small existing boundaries made explicit, not a new framework:
+The API application factory isolates configuration and supports isolated tests.
+Pydantic/forms validate trust boundaries. Small transaction modules own SQL and
+commit-before-ACK; the shared gallery publisher lets identity and snapshot changes
+commit together. Django separates models, permission checks, forms, selectors,
+transactional services and presentation. Web/CSV share canonical row calculations.
+FreeRTOS producer/consumer queues keep networking out of inference. Presence and
+Manager modes are explicit state machines. Compatibility adapters prevent duplicate
+implementations. No generic repository framework or extra queue service is needed.
 
-- **Application factory:** `host/api/app.py:create_app` creates a configured API
-  without opening PostgreSQL during import. Tests can create isolated applications.
-- **Boundary validation:** `schemas.py` and Django `forms.py` reject invalid input
-  before storage/querying; raw legacy event fields remain preserved for retry checks.
-- **Transactional persistence:** `storage.py` owns SQL and commit-before-ACK. It is
-  a small concrete module, without repository interfaces or generic base classes.
-- **Model/view/template and query separation:** Django models own schema,
-  selectors own read rules, forms own validation, views own authorization/HTTP,
-  and templates/exports own presentation. Web and CSV share one set of summaries.
-- **Producer/consumer and state machine:** existing FreeRTOS queues separate
-  camera/AI/network work; the firmware presence state controls duplicate events.
-- **Compatibility adapters:** the short old Python files forward to `host/`.
-  They contain no second implementation or fallback recognition path.
-
-Change a camera pin or model? Start in firmware. Change API validation? Start in
-`host/api/schemas.py`. Change persistence? Read `storage.py` and Django migrations
-together. Change attendance rules? Start in `selectors.py`, then test page and CSV.
-Change viewer wording? Edit `host/viewer/index.html`. Change website appearance?
-Use `web/frontend/static/` and the relevant Django templates.
-
-Employee Add/Edit/Delete must ultimately belong to the **local face-authenticated
-Manager workflow**, with canonical data committed on the server. Do not add those
-operations to the website or enable unguarded viewer enrollment to fill this gap.
+Change each protocol at its producer, consumer, fixtures, tests and documentation.
+Use additive migrations, preserve accounts/templates/history and pending records,
+and verify failures as well as happy paths. Build/unit tests cannot establish
+hardware accuracy, timing, resource, Internet or endurance acceptance; those need
+recorded measurements on the baseline board.
