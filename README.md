@@ -4,12 +4,14 @@ An ESP32 camera recognizes people **on the device**, uploads recognition events
 to a Python API, and a Django website displays attendance observations from
 PostgreSQL. The USB viewer displays camera/quality/recognition feedback.
 
-**New to the project?** Read [how the code connects](docs/CODEBASE.md), then
-[configure and run it](docs/SETUP.md). See [the refactor map](docs/REFACTOR.md)
+**New to the project?** Start with the [brief codebase overview](docs/PROJECT_OVERVIEW.md),
+then [configure and run it](docs/SETUP.md). The [detailed code guide](docs/CODEBASE.md)
+explains module ownership and data flow. See [the refactor map](docs/REFACTOR.md)
 for old/new file locations and the design patterns used.
 
-The current pipeline changes are **implemented in source, awaiting rollout and
-full verification**. See [the evidence ledger](docs/PIPELINE_PROGRESS.md).
+Current implementation and rollout evidence, including the remaining live upload
+problem, are recorded in [the verification report](docs/VERIFICATION.md) and
+[the evidence ledger](docs/PIPELINE_PROGRESS.md).
 
 ## Daily commands
 
