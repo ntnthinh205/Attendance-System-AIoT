@@ -127,9 +127,17 @@ Import the existing gallery once, then explicitly link the initial Manager:
 
 The bootstrap requires a named existing active account and an explicitly selected
 enrolled person. It preserves passwords and account flags and refuses a second
-initial Manager. Do not infer the mapping from a staff flag or choose the first
-face automatically. A new dedicated account must be provisioned explicitly before
-linking. Live web login requires an active linked Employee; Manager authority
+initial Manager. For a new dedicated boss account, use the explicitly chosen
+enrolled Employee ID and let the command prompt privately for a password:
+
+```bash
+./run-local.sh manage bootstrap_manager --employee-id CHOSEN_EMPLOYEE_ID --username boss --create-user
+```
+
+Account creation and Manager linkage commit together or roll back together. The
+new account has no Django staff/superuser privilege; no existing password is
+reset. Do not infer the mapping from a staff flag or choose the first
+face automatically. Live web login requires an active linked Employee; Manager authority
 comes from that Employee's domain role. Demo credentials do not work here.
 
 ## 5. Start each program in its own terminal

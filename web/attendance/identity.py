@@ -3,6 +3,7 @@ from datetime import datetime
 import re
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.db import connection, transaction
 from django.utils import timezone
 
@@ -57,16 +58,31 @@ def import_face_gallery(path):
 
 
 @transaction.atomic
-def bootstrap_manager(employee_id, username):
+def bootstrap_manager(employee_id, username, *, password=None):
     lock_roster()
     employee = Employee.objects.select_for_update().get(employee_id=employee_id, is_active=True)
-    user = get_user_model().objects.select_for_update().get(username=username, is_active=True)
+    User = get_user_model()
+    if password is None:
+        user = User.objects.select_for_update().get(username=username, is_active=True)
+    else:
+        if Employee.objects.filter(role=Employee.Role.MANAGER).exists():
+            raise ValueError('Initial Manager already configured; refusing to create another bootstrap account')
+        if employee.user_id is not None or User.objects.filter(username=username).exists():
+            raise ValueError('Account or identity already exists; use an explicit existing-account link without --create-user')
+        if re.fullmatch(r'[A-Za-z0-9@.+_-]{1,150}', username) is None:
+            raise ValueError('Username must contain 1–150 ASCII letters, digits or @.+_-')
+        user = User(username=username, is_active=True, is_staff=False, is_superuser=False)
+        validate_password(password, user=user)
+        user.set_password(password)
+        user.save()
     if employee.role == Employee.Role.MANAGER and employee.user_id == user.pk:
         return employee
     if Employee.objects.filter(role=Employee.Role.MANAGER).exists():
         raise ValueError('Initial Manager already configured; operational role changes require local Manager Mode')
     if employee.user_id not in (None, user.pk) or Employee.objects.filter(user=user).exclude(pk=employee.pk).exists():
         raise ValueError('Account or Employee is already linked to another identity')
+    if not employee.templates.filter(is_active=True).exists():
+        raise ValueError('Initial Manager requires an already enrolled active face template')
     employee.user = user
     employee.role = Employee.Role.MANAGER
     employee.version += 1
