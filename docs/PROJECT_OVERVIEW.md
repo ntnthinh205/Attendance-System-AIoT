@@ -66,7 +66,7 @@ compatibility; they are not additional backend implementations.
 | `host/api/app.py`, `schemas.py` | Define API routes, device authorization, request limits and payload validation. |
 | `host/api/detections.py`, `manager.py`, `gallery.py` | Persist detections, perform authorized employee transactions and publish gallery snapshots. |
 | `host/web.py`, `host/tls.py` | Launch Django and share direct HTTPS configuration with the API. |
-| `web/attendance/models.py`, `migrations/` | Define and evolve the shared PostgreSQL schema. |
+| `web/attendance/models.py`, `web/attendance/migrations/` | Define and evolve the shared PostgreSQL schema. |
 | `web/attendance/views.py`, `permissions.py`, `forms.py` | Handle website requests, enforce domain roles and validate forms. |
 | `web/attendance/services.py` | Apply attendance corrections and their audit records in one transaction. |
 | `web/attendance/selectors.py`, `exports.py` | Prepare attendance rows/statuses and export the same effective values as CSV. |
