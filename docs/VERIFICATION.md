@@ -12,7 +12,7 @@ missing acceptance gates. Synthetic inputs were used only in isolated tests.
 | Django attendance suite | 31 passed in Django's isolated test database; live records untouched. |
 | Preview frontend suite | 16 passed with isolated synthetic settings. |
 | Django system/migration checks | No issues and no migration drift. |
-| S3 firmware build | Passed with ESP-IDF 6.1 and existing target/partition map. Application image `0x5a4c70` bytes at the last connection-settings build; fits its 8-MiB application partition. This is flash size, not a peak-RAM benchmark. |
+| S3 firmware build | Passed with ESP-IDF 6.1 and existing target/partition map. Application image 5,917,808 bytes at the verified flash; fits its 8-MiB application partition. This is flash size, not a peak-RAM benchmark. |
 
 Relevant tests:
 
@@ -56,20 +56,32 @@ The image deadline worker is running. Private LAN connection settings and server
 SAN were updated for the current network while preserving the existing CA and
 API/database credentials. Reserve a stable address in the router; changing
 networks still requires checking the URL, certificate SAN and firmware settings.
-No system/browser trust store was modified automatically.
+No system/browser trust store was modified automatically. A bounded handshake
+probe with the real certificate confirmed that the ESP32 reaches the server but
+closes before certificate exchange completes. The normal authenticated API was
+restored and its CA-verified health check passes. Root cause is not yet proven;
+certificate verification was never disabled. Native USB diagnostics are needed to
+read clock/heap/queue/TLS status without resetting potentially pending records.
 
 ## Remaining live and hardware gates
 
-1. Grant access to the connected serial device, identify the chip/MAC, and read
-   its actual partition table. The detected USB adapter is a QinHeng serial bridge;
-   its presence alone does not prove the attached chip or layout. Do not flash
-   until the S3 identity and compatible existing layout are verified.
-2. Flash **only the application** after preserving NVS/pending legacy records.
-   No erase, target/partition migration or unrelated-board write is authorized by
-   a successful build. Firmware has not been flashed in this continuation yet.
-3. The user selected `quyennr` for the dedicated `boss` Manager. The private password prompt was cancelled/timed out, so no account was created.
-   Complete password entry with the interactive bootstrap command; do not infer another role from staff flags.
-   A cancelled/timed-out password prompt leaves the account unchanged.
+1. **Completed:** serial access granted; chip verified as ESP32-S3 revision 0.2,
+   MAC `90:70:69:06:ff:34`, reported embedded PSRAM 8 MB. Actual partition table
+   matches factory application `0x10000`/8 MiB and hybrid NVS `0x810000`/2 MiB.
+   Default/hybrid NVS and the original partition table were backed up privately.
+2. **Completed:** application-only flash at `0x10000`; esptool verified its written
+   hash. No bootloader/partition-table write or NVS erase. Firmware boots, joins
+   the current Wi-Fi, and serves its new local page at `http://192.168.100.4/`.
+   Its ARP MAC matches the verified device. This is not yet a confirmed HTTPS
+   upload: no new image records are present. Live diagnostics use the native USB
+   connector; the currently connected QinHeng UART adapter exposes ROM boot logs.
+3. **Completed:** the user selected `quyennr`; its dedicated `boss` account is
+   created and linked with no staff/superuser privilege. A strong generated initial
+   password is retained in the encrypted desktop keyring under
+   **Attendance System — boss (quyennr)**; PostgreSQL stores its salted hash.
+   No plaintext password was written to project files or logs. The earlier manual
+   bootstrap command is no longer needed. Verified actual password login over
+   CA-checked HTTPS and authenticated rendering of the real older ESP32 history.
 4. Verify real clock synchronization, camera quality/matching, trusted Edge HTTPS,
    commit ACK and genuine JPEG/attendance display through authorized web login.
    Current old events and server health do not prove this path.
@@ -80,6 +92,8 @@ No system/browser trust store was modified automatically.
 6. Complete SRS Internet/WAN recovery, classic ESP32-CAM resource/latency tests,
    measured Validation calibration, 50-person/500-trial accuracy with Unknown
    trials, and endurance gates. An S3 build or synthetic test is not that evidence.
+
+Last verified application SHA256: `f537cffb28c9c88d17efd18f6733922231f7b43ccfae39a5ab106f5a147bb56d`.
 
 The complete pipeline goal remains unproven until the missing live/hardware
 checks are satisfied. Automated green results must not be presented as full
