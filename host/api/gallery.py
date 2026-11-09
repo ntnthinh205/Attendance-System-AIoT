@@ -23,7 +23,7 @@ def publish_locked_gallery(connection, threshold, margin):
     if any(person['embedding'] is None for person in people):
         raise ValueError('An active Employee has no template; refusing a partial snapshot')
     binary, members, revision = canonical_snapshot(people, threshold, margin)
-    connection.execute('''INSERT INTO attendance_gallerysnapshot (revision,binary,members,created_at)
+    connection.execute('''INSERT INTO attendance_gallerysnapshot (revision,"binary",members,created_at)
             VALUES (%s,%s,%s,CURRENT_TIMESTAMP) ON CONFLICT (revision) DO NOTHING''',
                        (revision, binary, Jsonb(members)))
     return binary, revision
