@@ -111,8 +111,9 @@ class EmployeeChange(ManagerRequest):
         else:
             if any(value is None for value in (self.name, self.role, self.model, self.embedding)):
                 raise ValueError('Create/update requires name, role and a newly captured face template')
-            if self.name != self.name.strip() or any(ord(c) < 32 or ord(c) == 127 for c in self.name):
-                raise ValueError('Name contains whitespace or control characters')
+            if (len(self.name.encode('utf-8')) > 319 or self.name != self.name.strip() or
+                    any(ord(c) < 32 or ord(c) == 127 for c in self.name)):
+                raise ValueError('Name must fit 319 UTF-8 bytes without surrounding whitespace or control characters')
             if not .9 <= sum(value * value for value in self.embedding) <= 1.1:
                 raise ValueError('Face template must be normalized')
             if self.confirmed or self.delete_proof is not None:

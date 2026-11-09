@@ -266,6 +266,8 @@ class PipelineTests(TransactionTestCase):
         change=dict(credentials,operation_id='create-one',action='create',employee_id='new-worker',expected_version=0,
                     name='New Worker',role='employee',model='MBF_S8_V1',embedding=vector(3),username='new-worker',
                     password='Synthetic-secure-value-839164!')
+        self.assertEqual(self.post_manager('change',dict(change,name='😀'*80)).status_code,422)
+        self.assertFalse(Employee.objects.filter(employee_id='new-worker').exists())
         response=self.post_manager('change',change)
         self.assertEqual(response.status_code,200,response.text)
         result=response.json()
@@ -314,3 +316,48 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(Event.objects.count(),1)
         self.assertEqual(Attendance.objects.count(),1)
         self.assertEqual(self.send().status_code,200)
+
+    def test_employee_request_and_manager_decision_through_real_html_forms(self):
+        self.assertEqual(self.send().status_code,201)
+        employee_client=Client()
+        employee_client.force_login(self.worker.user)
+        self.assertEqual(employee_client.get('/me/corrections/new/').status_code,200)
+        response=employee_client.post('/me/corrections/new/',{
+            'work_date':self.day.isoformat(),'proposed_in':'08:30:00','proposed_out':'17:30:00',
+            'reason':'Forgot the final camera observation','employee_id':'other'})
+        self.assertEqual(response.status_code,303)
+        proposal=Correction.objects.get()
+        self.assertEqual(proposal.employee_id,self.worker.pk)
+        self.assertContains(employee_client.get('/me/corrections/'),'Forgot the final camera observation')
+        self.assertEqual(employee_client.get(f'/manager/corrections/{proposal.pk}/').status_code,403)
+        detail=self.client.get(f'/manager/corrections/{proposal.pk}/')
+        self.assertContains(detail,'Forgot the final camera observation')
+        version=Attendance.objects.get().version
+        response=self.client.post(f'/manager/corrections/{proposal.pk}/decision/',{
+            'action':'approve','approved_in':'08:30:00','approved_out':'17:30:00',
+            'decision_reason':'Verified work hours','expected_version':version})
+        self.assertEqual(response.status_code,303)
+        self.assertEqual(AuditHistory.objects.get().source,'correction_approval')
+        self.assertContains(self.client.get(f'/manager/attendance/worker/{self.day.isoformat()}/'),'Verified work hours')
+        response=self.client.post(f'/manager/attendance/worker/{self.day.isoformat()}/edit/',{
+            'effective_in':'08:45:00','effective_out':'17:30:00','reason':'Manager verified arrival',
+            'expected_version':Attendance.objects.get().version})
+        self.assertEqual(response.status_code,303)
+        self.assertEqual(AuditHistory.objects.count(),2)
+        self.assertContains(employee_client.get('/me/attendance/',self.filters),'08:45:00')
+        self.assertEqual(Event.objects.get().detected_at,self.start)
+
+    def test_failed_retention_keeps_image_metadata_for_retry(self):
+        self.assertEqual(self.send().status_code,201)
+        Event.objects.update(image_expires_at=timezone.now()-timedelta(seconds=1))
+        with patch('attendance.retention.Path.unlink',side_effect=PermissionError('synthetic denial')):
+            self.assertEqual(expire_images(),0)
+        event=Event.objects.get()
+        self.assertTrue(event.image_key)
+        self.assertIsNone(event.image_deleted_at)
+        self.assertEqual(expire_images(),1)
+
+    def test_incomplete_canonical_gallery_is_rejected_without_publishing_partial_snapshot(self):
+        FaceTemplate.objects.filter(employee=self.other).update(is_active=False)
+        self.assertEqual(self.api.get('/v2/gallery',headers=self.headers).status_code,503)
+        self.assertEqual(GallerySnapshot.objects.count(),1)
