@@ -1,5 +1,6 @@
 """One-time identity migration/bootstrap; operational CRUD belongs to local Manager Mode."""
 from datetime import datetime
+import re
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
@@ -23,6 +24,8 @@ def import_face_gallery(path):
     gallery(source)  # Enforce the same 50-person/model/vector/size contract as the board.
     prepared = []
     for person in source.data['people']:
+        if re.fullmatch(r'[A-Za-z0-9_-]{1,63}', person['id']) is None:
+            raise ValueError('Employee ID must contain 1–63 ASCII letters, digits, underscores or hyphens')
         if not 1 <= len(person['name']) <= 80 or any(ord(c) < 32 for c in person['name']):
             raise ValueError('Employee name must contain 1–80 characters and no control characters')
         samples = []
