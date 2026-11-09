@@ -6,7 +6,7 @@ import json
 import ipaddress
 import secrets
 from pathlib import Path
-from host.gallery.database import FaceDatabase, QUALITY_MESSAGES
+from host.gallery.database import QUALITY_MESSAGES
 from host.paths import FACES_PATH
 from collections import deque
 import threading
@@ -25,17 +25,13 @@ def main():
     parser.add_argument('--http-port', type=int, default=8765)
     parser.add_argument('--host', default='127.0.0.1', help='Listen address; use computer Wi-Fi IP for LAN viewing')
     parser.add_argument('--no-browser', action='store_true')
-    parser.add_argument('--database', default=str(FACES_PATH), help='Local face database JSON file')
+    parser.add_argument('--database', default=str(FACES_PATH), help='Deprecated compatibility argument; viewer never reads face data')
     args = parser.parse_args()
     try:
-        database = FaceDatabase(args.database)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        parser.error(f'Cannot load face database: {exc}')
-    try:
-        expose_embeddings = ipaddress.ip_address(args.host).is_loopback
+        loopback = ipaddress.ip_address(args.host).is_loopback
     except ValueError:
-        expose_embeddings = False
-    access_key = secrets.token_urlsafe(12) if not expose_embeddings else None
+        loopback = False
+    access_key = secrets.token_urlsafe(12) if not loopback else None
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
     state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
                  usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.)
@@ -195,7 +191,7 @@ def main():
                 device = state['device'] if time.monotonic()-state['device_received'] <= 3 else None
             fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
             status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
-                          people=database.people(), enrollment_enabled=False)
+                          people=[], enrollment_enabled=False)
             if hybrid and match and match.get('source') == 'edge':
                 status['recognition'] = match if fresh and match_age <= 3 else dict(status='unavailable', reason='Đang chờ kết quả từ ESP32.')
             quality = face.get('quality') if face else None
@@ -233,7 +229,7 @@ def main():
         browser_host = '127.0.0.1' if args.host == '0.0.0.0' else args.host
         url = f'http://{browser_host}:{args.http_port}'
         print(f'Camera viewer: {url}', flush=True)
-        print(f'Read-only diagnostic roster: {database.path}; recognition runs on Edge', flush=True)
+        print('Read-only diagnostics; face data is canonical in PostgreSQL and matching runs on Edge', flush=True)
         if access_key:
             print(f'LAN login: camera / {access_key}', flush=True)
         if not args.no_browser:

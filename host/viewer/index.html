@@ -49,7 +49,8 @@ drawBoxes(f,stale,s.recognition);
 const r=s.recognition;
 const device=s.device;
 document.querySelector('#device').textContent=!device ? 'Đang chờ trạng thái thiết bị...' :
- `${device.wifi ? 'Wi-Fi đã kết nối' : 'Mất Wi-Fi'} | ${device.clock_ready ? 'Đồng hồ sẵn sàng' : 'Chưa sẵn sàng ghi giờ'} | Chờ đồng bộ: ${device.pending_events} | Mẫu: ${device.gallery_samples}`+
+ `${device.wifi ? 'Wi-Fi đã kết nối' : 'Mất Wi-Fi'} | ${device.clock_ready ? 'Đồng hồ sẵn sàng' : 'Chưa sẵn sàng ghi giờ'} | Chờ đồng bộ: ${device.pending_events} | Mẫu: ${device.gallery_samples} | Chế độ: ${device.mode || 'unknown'}`+
+ (device.local_ip ? ` | Local control: http://${device.local_ip}/` : '')+
  (device.last_sync_error && device.last_sync_error!=='none' ? ` | Lỗi đồng bộ: ${device.last_sync_error}` : '')+
  (device.last_ack_id ? ` | Đã commit: ${device.last_ack_id}` : '');
 const q=f?.quality;

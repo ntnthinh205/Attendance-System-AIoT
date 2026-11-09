@@ -1,6 +1,7 @@
 #include "hybrid_recognition.h"
 #include "hybrid_match.h"
 #include "detection_queue.h"
+#include "local_manager.h"
 #include "edge_settings.h"
 #include <algorithm>
 #include <atomic>
@@ -37,6 +38,7 @@ constexpr const char *TAG = "hybrid";
 using namespace hybrid_core;
 QueueHandle_t queue;
 SemaphoreHandle_t state_mutex;
+SemaphoreHandle_t gallery_mutex;
 std::atomic<uint32_t> quality_generation{0};
 uint8_t *gallery = nullptr;
 size_t gallery_size = 0;
@@ -183,6 +185,15 @@ bool request(const char *path,const char *payload,char **response,int *size,size
     std::string error;
     return request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error);
 }
+bool manager_request(const char *path,const char *payload,char **response,int *size,size_t limit) {
+    BodyPart part{reinterpret_cast<const uint8_t *>(payload),payload ? strlen(payload):0};
+    std::string error;
+    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error)) return true;
+    if(error!="auth" && error!="data" && error!="id_conflict") return false;
+    // A definite HTTP rejection can be corrected; uncertain network failures keep the original operation.
+    std::string body="{\"error\":\""+error+"\"}";
+    *response=strdup(body.c_str()); *size=body.size(); return *response!=nullptr;
+}
 void sync_time() {
     char *response=nullptr; int size=0;
     if(!request("/v1/time",nullptr,&response,&size,256)) return;
@@ -195,8 +206,9 @@ void sync_time() {
     cJSON_Delete(body);
 }
 void sync_gallery() {
+    xSemaphoreTake(gallery_mutex,portMAX_DELAY);
     char *data=nullptr; int length=0;
-    if (!request("/v2/gallery",nullptr,&data,&length,MAX_GALLERY)) return;
+    if (!request("/v2/gallery",nullptr,&data,&length,MAX_GALLERY)) { xSemaphoreGive(gallery_mutex); return; }
     if (complete_gallery(reinterpret_cast<uint8_t *>(data),length)) {
         xSemaphoreTake(state_mutex,portMAX_DELAY);
         if ((!gallery || memcmp(data+8,gallery+8,64)) && storage_ready &&
@@ -207,6 +219,13 @@ void sync_gallery() {
         xSemaphoreGive(state_mutex);
     }
     free(data);
+    xSemaphoreGive(gallery_mutex);
+}
+bool apply_manager_gallery(const char *revision) {
+    sync_gallery();
+    xSemaphoreTake(state_mutex,portMAX_DELAY);
+    bool applied=gallery && strlen(revision)==64 && !memcmp(gallery+8,revision,64);
+    xSemaphoreGive(state_mutex); return applied;
 }
 const char *string_field(cJSON *json,const char *key) { auto *v=cJSON_GetObjectItemCaseSensitive(json,key); return cJSON_IsString(v) ? v->valuestring:nullptr; }
 void set_sync_state(const std::string &error,const std::string &ack="") {
@@ -325,6 +344,13 @@ void emit_device_status() {
         cJSON_AddBoolToObject(output,"wifi",connected());
         cJSON_AddBoolToObject(output,"clock_ready",time(nullptr)>1700000000);
         cJSON_AddBoolToObject(output,"storage_ready",storage_ready && events && image_events.ready());
+        cJSON_AddStringToObject(output,"mode",local_manager::mode());
+        esp_netif_ip_info_t info={};
+        auto *network=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        if(network && connected() && esp_netif_get_ip_info(network,&info)==ESP_OK) {
+            char address[32]; snprintf(address,sizeof(address),IPSTR,IP2STR(&info.ip));
+            cJSON_AddStringToObject(output,"local_ip",address);
+        }
         cJSON_AddNumberToObject(output,"pending_events",events ? cJSON_GetArraySize(events)+static_cast<int>(image_events.size()):-1);
         cJSON_AddNumberToObject(output,"gallery_samples",gallery ? reinterpret_cast<Header *>(gallery)->count:0);
         cJSON_AddStringToObject(output,"last_sync_error",last_sync_error.c_str());
@@ -344,6 +370,7 @@ void worker(void *) {
     image_events.initialize(static_cast<uint8_t *>(heap_caps_malloc(detection_queue::PAYLOAD_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
     if(!image_events.ready()) ESP_LOGE(TAG,"Image queue PSRAM allocation failed; no new event can be reported saved");
     start_wifi();
+    local_manager::start(device_id,manager_request,apply_manager_gallery);
     if (xTaskCreatePinnedToCore(network_worker,"edge_sync",12288,nullptr,2,nullptr,0)!=pdPASS)
         ESP_LOGE(TAG,"Unable to start sync task; recognition remains local");
     Presence presence;
@@ -351,14 +378,17 @@ void worker(void *) {
     while (true) {
         Input input={}; bool received=xQueueReceive(queue,&input,pdMS_TO_TICKS(100))==pdTRUE;
         int64_t now=esp_timer_get_time();
+        local_manager::tick(now);
         if (received) {
             Result result;
             xSemaphoreTake(state_mutex,portMAX_DELAY);
             if (input.valid && now-input.captured<3000000) result=edge_match(input,gallery);
             std::string event_id, event_status="none";
             now=esp_timer_get_time();
-            if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); input.no_face=false; }
-            if (presence.observe(result,input.no_face,now)) {
+            if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); input.no_face=false; input.valid=false; }
+            bool paused=local_manager::observe(input,result,now);
+            if(paused) { presence.observe(Result(),false,now); event_status="manager_mode_paused"; }
+            if (!paused && presence.observe(result,input.no_face,now)) {
                 if (input.capture_ms<=0) event_status="clock_unready";
                 else {
                     event_id=save_event(result,input); event_status=event_id.empty() ? "storage_error":"saved";
@@ -389,11 +419,17 @@ extern "C" void hybrid_recognition_start(void) {
     esp_err_t err=nvs_flash_init();
     if (err!=ESP_OK) ESP_LOGE(TAG,"Default NVS init failed: %s",esp_err_to_name(err));
     state_mutex=xSemaphoreCreateMutex();
-    if (!state_mutex) { ESP_LOGE(TAG,"Unable to allocate state mutex"); return; }
+    gallery_mutex=xSemaphoreCreateMutex();
+    if (!state_mutex || !gallery_mutex) {
+        if(state_mutex) vSemaphoreDelete(state_mutex);
+        if(gallery_mutex) vSemaphoreDelete(gallery_mutex);
+        state_mutex=nullptr; gallery_mutex=nullptr;
+        ESP_LOGE(TAG,"Unable to allocate state mutexes"); return;
+    }
     queue=xQueueCreate(1,sizeof(Input));
     if (!queue || xTaskCreatePinnedToCore(worker,"hybrid",12288,nullptr,3,nullptr,0)!=pdPASS) {
         if(queue) vQueueDelete(queue);
-        queue=nullptr; vSemaphoreDelete(state_mutex); state_mutex=nullptr;
+        queue=nullptr; vSemaphoreDelete(state_mutex); vSemaphoreDelete(gallery_mutex); state_mutex=nullptr; gallery_mutex=nullptr;
         ESP_LOGE(TAG,"Unable to start hybrid task");
     }
 }

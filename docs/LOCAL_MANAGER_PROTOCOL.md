@@ -44,7 +44,21 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
    Expiry/logout must restore attendance on the Edge; enrollment/authentication
    frames must never become attendance detections after a mode transition.
 
+The firmware serves `http://<device-LAN-IP>/` on its own local port 80. Use the
+literal IP reported by `@DEVICE` telemetry; Host validation rejects arbitrary DNS
+names. Keep this port on the private LAN. The page binds an HttpOnly, SameSite
+cookie to the local browser, checks Origin and a custom header on mutations, and
+prevents framing. Polling does not extend idle expiry. Endpoint credentials and
+captured vectors never enter browser responses. HTTP calls run in the local HTTP
+task; inference only copies an eligible fresh result/template and checks mode.
+Gallery fetches are serialized to prevent an older in-flight response replacing a
+newly committed cache. USB diagnostics no longer transmit embeddings; the laptop
+viewer no longer reads its old JSON roster.
+
 The initial Manager uses the explicit deployment bootstrap command and a named
 existing account. No role is inferred from Django staff/superuser flags. These
-source changes are not deployed, built or tested yet; the local firmware workflow
-and its security checks remain required before operational use.
+source changes are not deployed, built or tested yet. Verify expired/failed
+sessions, invalid origins/hosts, mode transitions with queued frames, rejected and
+uncertain changes, delete reauthentication and gallery-application failures before
+operational use. The local HTTP interface is LAN-only; Edge–Server and attendance
+Web HTTPS deployment remains a separate requirement.

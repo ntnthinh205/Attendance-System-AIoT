@@ -148,6 +148,9 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
     password_hash = hasher.encode(data.password, hasher.salt()) if data.action == 'create' else None
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         session = session_row(connection, data.device_id)
+        # Match the attendance/correction writers' ascending Employee lock order.
+        connection.execute('''SELECT id FROM attendance_employee WHERE id=%s OR employee_id=%s
+            ORDER BY id FOR UPDATE''', [session['manager_id'] if session else None, data.employee_id]).fetchall()
         manager = authorize_session(connection, session, data.session_token, now)
         previous = connection.execute('SELECT * FROM attendance_manageroperation WHERE operation_id=%s',
                                       [data.operation_id]).fetchone()
