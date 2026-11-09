@@ -3,9 +3,9 @@ import argparse
 import json
 from pathlib import Path
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from face_database import FaceDatabase
-from hybrid_gallery import gallery
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from host.gallery.database import FaceDatabase
+from host.gallery.snapshot import gallery
 
 p = argparse.ArgumentParser()
 p.add_argument('--database', required=True)

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from face_database import FaceDatabase
+from host.gallery.database import FaceDatabase
 
 
 def face(vector, **extra):
@@ -53,7 +53,7 @@ class DatabaseTests(unittest.TestCase):
     def test_failed_write_keeps_existing_data(self):
         self.db.enroll('An', face([1., 0.]))
         before = self.path.read_bytes()
-        with patch('face_database.os.replace', side_effect=OSError('disk full')):
+        with patch('host.gallery.database.os.replace', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
                 self.db.enroll('Binh', face([0., 1.]))
         self.assertEqual(self.path.read_bytes(), before)

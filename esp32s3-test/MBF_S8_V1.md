@@ -1,3 +1,7 @@
+> S3 development/model notes, not classic ESP32-CAM acceptance evidence.
+> Current contracts and limitations: [HYBRID.md](HYBRID.md) and
+> [SRS review](../web/docs/SRS_REVIEW.md).
+
 # MBF_S8_V1 trên ESP32-S3 + OV3660
 
 Pipeline chạy trên ESP32, không chạy model trên máy tính:
@@ -30,9 +34,9 @@ Không có mặt hoặc nhiều mặt: không tạo embedding, tránh chọn nh�
 
 - `GET /status`: FPS camera, trạng thái AI và độ cũ của kết quả.
 - `GET /face`: JSON kết quả AI gần nhất, gồm vector `embedding`.
-- Viewer hỗ trợ đăng ký vào `faces.json` và nhận diện cosine; xem hướng dẫn trong README.md.
-- Trước khi dùng /face để đăng ký, kiểm tra face_age ở /status, faces=1,
-  dimensions>0 và số phần tử vector khớp dimensions. Không dùng kết quả cũ sau mất USB.
+- Viewer chỉ hiển thị kết quả nhận diện trên Edge, không đăng ký hay so khớp trên laptop.
+- `/face` là chẩn đoán loopback; không dùng để bỏ qua Manager Mode.
+  Không dùng kết quả cũ sau mất USB.
 
 Tác vụ AI riêng nhận tối đa khoảng một ảnh mỗi giây, queue dài 1 để giới hạn bộ nhớ.
 FPS preview và tốc độ embedding là hai chỉ số khác nhau; suy luận sẽ cạnh tranh CPU/PSRAM
@@ -40,10 +44,10 @@ với camera. Thời gian thực tế được đo ngay trên bo, không lấy b
 
 ## Phạm vi
 
-ESP32 trích xuất embedding; viewer đăng ký nhiều mẫu theo tên/ID và so khớp cosine.
-Đây chưa phải hệ thống điểm danh hoàn chỉnh: chưa lưu lịch sử, chưa có chống giả mạo
-và cần hiệu chỉnh ngưỡng bằng dữ liệu thực tế. Hai tên khác nhau có thể đăng ký cùng một người;
-viewer từ chối nhận diện khi hai danh tính có điểm quá gần nhau.
+ESP32 trích xuất embedding và so khớp cosine với một template đang có hiệu lực mỗi người.
+Server giữ lịch sử sự kiện nhưng hệ thống chưa hoàn chỉnh; xem danh sách yêu cầu
+còn thiếu trong SRS review. Cần hiệu chỉnh ngưỡng bằng dữ liệu Validation thực tế.
+Chống giả mạo nằm ngoài phạm vi SRS.
 Không trộn vector MBF với vector MFN hoặc model khác.
 
 ## Khung khuôn mặt trên viewer
@@ -56,7 +60,7 @@ Overlay dùng kết quả AI gần nhất trên video live, không đồng bộ 
 có thể lệch khi di chuyển nhanh vì AI lấy ảnh khoảng 1 lần/giây.
 Khung bị xóa khi không có mặt, kết quả nhận quá 2 giây hoặc mất dữ liệu camera.
 
-## Nhận diện hybrid
+## Nhận diện Edge và đồng bộ
 
-Firmware mới hỗ trợ server online, cosine trên ESP32 khi offline, cache gallery và hàng chờ sự kiện.
+Firmware so khớp trên ESP32 cả online/offline; server phân phối gallery và nhận sự kiện.
 Xem [HYBRID.md](HYBRID.md) để biết cấu hình, API và các giới hạn chấm công thử nghiệm.

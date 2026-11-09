@@ -1,0 +1,33 @@
+"""PostgreSQL-backed local integration; preview_settings remains the separate UI demo."""
+import os
+
+from django.core.exceptions import ImproperlyConfigured
+from psycopg.conninfo import conninfo_to_dict
+
+from .base import *
+
+try:
+    SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
+    connection = conninfo_to_dict(os.environ['DATABASE_URL'])
+except KeyError as exc:
+    raise ImproperlyConfigured('Set DATABASE_URL and DJANGO_SECRET_KEY; see the root README.') from exc
+
+DEBUG = os.environ.get('DJANGO_DEBUG') == '1'
+ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]').split(',')
+ROOT_URLCONF = 'config.urls_live'
+INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
+                  'django.contrib.staticfiles', 'frontend', 'attendance']
+MIDDLEWARE = [*MIDDLEWARE[:2], 'django.contrib.auth.middleware.AuthenticationMiddleware', *MIDDLEWARE[2:]]
+DATABASES = {'default': {
+    'ENGINE': 'django.db.backends.postgresql',
+    'NAME': connection.pop('dbname', 'attendance'),
+    'USER': connection.pop('user', ''),
+    'PASSWORD': connection.pop('password', ''),
+    'HOST': connection.pop('host', ''),
+    'PORT': connection.pop('port', ''),
+    'OPTIONS': {'connect_timeout': 5, **connection},
+}}
+SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/manager/'
+LOGOUT_REDIRECT_URL = '/login/'

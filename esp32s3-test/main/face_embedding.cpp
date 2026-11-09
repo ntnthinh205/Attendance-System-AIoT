@@ -59,7 +59,7 @@ void worker(void *)
             if (!std::isfinite(norm2) || norm2 < 0.9f || norm2 > 1.1f) feat = nullptr;
         }
         if (quality.accepted && !feat) { quality.accepted=false; quality.status="embedding_failed"; }
-        hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0);
+        hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0, faces.empty());
         // Keep the JSON record atomic relative to camera JPEG records.
         flockfile(stdout);
         printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d,\"embedding\":[",

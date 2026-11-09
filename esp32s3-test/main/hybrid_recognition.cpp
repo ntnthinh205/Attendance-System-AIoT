@@ -22,8 +22,10 @@
 #include "esp_wifi.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "psa/crypto.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 extern const uint8_t initial_gallery_start[] asm("_binary_edge_gallery_bin_start");
@@ -32,6 +34,7 @@ namespace {
 constexpr const char *TAG = "hybrid";
 using namespace hybrid_core;
 QueueHandle_t queue;
+SemaphoreHandle_t state_mutex;
 std::atomic<uint32_t> quality_generation{0};
 uint8_t *gallery = nullptr;
 size_t gallery_size = 0;
@@ -75,18 +78,27 @@ void start_wifi() {
     esp_sntp_init();
 }
 
+bool complete_gallery(const uint8_t *data, size_t length) {
+    if (!valid_gallery(data,length)) return false;
+    unsigned char digest[32]; size_t written=0;
+    if (psa_crypto_init()!=PSA_SUCCESS ||
+        psa_hash_compute(PSA_ALG_SHA_256,data+72,length-72,digest,sizeof(digest),&written)!=PSA_SUCCESS || written!=32) return false;
+    constexpr char hex[]="0123456789abcdef";
+    for (size_t i=0;i<32;++i) if (data[8+2*i]!=hex[digest[i]>>4] || data[9+2*i]!=hex[digest[i]&15]) return false;
+    return true;
+}
 void load_state() {
     // Never erase NVS on initialization failure: it may contain unsynced attendance.
     if (nvs_flash_init_partition("hybrid")==ESP_OK && nvs_open_from_partition("hybrid","state",NVS_READWRITE,&storage)==ESP_OK) storage_ready=true;
     size_t length=0;
     if (storage_ready && nvs_get_blob(storage,"gallery",nullptr,&length)==ESP_OK && length<=MAX_GALLERY) {
         auto *data=static_cast<uint8_t *>(heap_caps_malloc(length,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
-        if (data && nvs_get_blob(storage,"gallery",data,&length)==ESP_OK && valid_gallery(data,length)) { gallery=data; gallery_size=length; }
+        if (data && nvs_get_blob(storage,"gallery",data,&length)==ESP_OK && complete_gallery(data,length)) { gallery=data; gallery_size=length; }
         else free(data);
     }
     if (!gallery) {
         length=initial_gallery_end-initial_gallery_start;
-        if (valid_gallery(initial_gallery_start,length)) {
+        if (complete_gallery(initial_gallery_start,length)) {
             gallery=static_cast<uint8_t *>(heap_caps_malloc(length,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if (gallery) { memcpy(gallery,initial_gallery_start,length); gallery_size=length; }
         }
@@ -137,60 +149,70 @@ bool request(const char *path, const char *payload, char **response, int *size, 
 void sync_gallery() {
     char *data=nullptr; int length=0;
     if (!request("/v1/gallery",nullptr,&data,&length,MAX_GALLERY)) return;
-    if (valid_gallery(reinterpret_cast<uint8_t *>(data),length) && (!gallery || memcmp(data+8,gallery+8,64))) {
-        // Commit new snapshot first, retaining the previous one if storage fails.
-        if (storage_ready && nvs_set_blob(storage,"gallery",data,length)==ESP_OK && nvs_commit(storage)==ESP_OK) {
+    if (complete_gallery(reinterpret_cast<uint8_t *>(data),length)) {
+        xSemaphoreTake(state_mutex,portMAX_DELAY);
+        if ((!gallery || memcmp(data+8,gallery+8,64)) && storage_ready &&
+            nvs_set_blob(storage,"gallery",data,length)==ESP_OK && nvs_commit(storage)==ESP_OK) {
             free(gallery); gallery=reinterpret_cast<uint8_t *>(data); gallery_size=length; data=nullptr;
             ESP_LOGI(TAG,"Gallery updated and persisted");
         }
+        xSemaphoreGive(state_mutex);
     }
     free(data);
 }
 const char *string_field(cJSON *json,const char *key) { auto *v=cJSON_GetObjectItemCaseSensitive(json,key); return cJSON_IsString(v) ? v->valuestring:nullptr; }
-bool server_match(const Input &input,Result &result) {
-    cJSON *body=cJSON_CreateObject();
-    cJSON_AddStringToObject(body,"model","MBF_S8_V1"); cJSON_AddNumberToObject(body,"faces",1); cJSON_AddNumberToObject(body,"dimensions",512);
-    cJSON *values=cJSON_AddArrayToObject(body,"embedding"); for (float v:input.vector) cJSON_AddItemToArray(values,cJSON_CreateNumber(v));
-    char *text=cJSON_PrintUnformatted(body); cJSON_Delete(body);
-    char *data=nullptr; int length=0;
-    bool ok=text && request("/v1/recognize",text,&data,&length,4096); free(text);
-    if (!ok) return false;
-    cJSON *response=cJSON_Parse(data); free(data);
-    const char *status=string_field(response,"status"), *revision=string_field(response,"gallery_revision");
-    const char *id=string_field(response,"id"), *name=string_field(response,"name");
-    auto *score=cJSON_GetObjectItemCaseSensitive(response,"similarity");
-    ok=status && revision && strlen(revision)==64 && (!strcmp(status,"matched") || !strcmp(status,"unknown") || !strcmp(status,"empty"));
-    if (ok && !strcmp(status,"matched")) ok=id && *id && strlen(id)<64 && name && *name && strlen(name)<320 && cJSON_IsNumber(score) && std::isfinite(score->valuedouble) && score->valuedouble>=-1 && score->valuedouble<=1;
-    if (ok) { result.status=status; result.revision=revision; result.id=id ? id:""; result.name=name ? name:""; result.source="server"; result.score=cJSON_IsNumber(score) ? score->valuedouble:0; }
-    cJSON_Delete(response); return ok;
-}
 void sync_events() {
-    if (!events || !cJSON_GetArraySize(events)) return;
-    // One event per iteration bounds network work and drains backlog in the background.
-    cJSON *event=cJSON_GetArrayItem(events,0); const char *id=string_field(event,"event_id");
-    char *text=cJSON_PrintUnformatted(event), *response=nullptr; int length=0;
-    bool ok=text && request("/v1/events",text,&response,&length,512); free(text);
+    xSemaphoreTake(state_mutex,portMAX_DELAY);
+    cJSON *event=events ? cJSON_GetArrayItem(events,0):nullptr;
+    const char *id=string_field(event,"event_id");
+    std::string event_id=id ? id:"";
+    char *text=event ? cJSON_PrintUnformatted(event):nullptr;
+    xSemaphoreGive(state_mutex);
+    if (!text) return;
+    char *response=nullptr; int length=0;
+    bool ok=request("/v1/events",text,&response,&length,512); free(text);
     cJSON *ack=ok ? cJSON_Parse(response):nullptr; free(response);
     const char *ack_id=string_field(ack,"ack");
-    if (id && ack_id && !strcmp(id,ack_id)) {
+    if (!event_id.empty() && ack_id && event_id==ack_id) {
+        xSemaphoreTake(state_mutex,portMAX_DELAY);
         cJSON *removed=cJSON_DetachItemFromArray(events,0);
         if (persist_events()) cJSON_Delete(removed); else cJSON_InsertItemInArray(events,0,removed);
+        xSemaphoreGive(state_mutex);
     }
     cJSON_Delete(ack);
 }
+void network_worker(void *) {
+    int64_t gallery_at=0, sync_at=0;
+    while (true) {
+        int64_t now=esp_timer_get_time();
+        if (connected() && now>=gallery_at) { gallery_at=now+30000000; sync_gallery(); }
+        if (connected() && now>=sync_at) { sync_at=now+2000000; sync_events(); }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
 std::string save_event(const Result &r) {
-    if (!events || cJSON_GetArraySize(events)>=128) return "";
+    if (!events || cJSON_GetArraySize(events)>=20) return "";
     std::string id=device_id+"-"+boot_id+"-"+std::to_string(++event_counter);
-    cJSON *event=cJSON_CreateObject();
-    cJSON_AddStringToObject(event,"event_id",id.c_str()); cJSON_AddStringToObject(event,"device_id",device_id.c_str());
-    cJSON_AddStringToObject(event,"employee_id",r.id.c_str()); cJSON_AddStringToObject(event,"source",r.source.c_str());
-    cJSON_AddStringToObject(event,"gallery_revision",r.revision.c_str()); cJSON_AddNumberToObject(event,"similarity",r.score);
     time_t now=time(nullptr);
-    if (now>1700000000) { cJSON_AddNumberToObject(event,"timestamp",now); cJSON_AddStringToObject(event,"time_quality","system_clock"); }
-    else { cJSON_AddNullToObject(event,"timestamp"); cJSON_AddStringToObject(event,"time_quality","unsynced"); }
-    cJSON_AddNumberToObject(event,"uptime_ms",esp_timer_get_time()/1000);
-    cJSON_AddItemToArray(events,event);
-    if (!persist_events()) { cJSON_DeleteItemFromArray(events,cJSON_GetArraySize(events)-1); return ""; }
+    if (now<=1700000000) return "";
+    cJSON *event=cJSON_CreateObject();
+    if (!event) return "";
+    bool built=cJSON_AddStringToObject(event,"event_id",id.c_str()) &&
+        cJSON_AddStringToObject(event,"device_id",device_id.c_str()) &&
+        cJSON_AddStringToObject(event,"employee_id",r.id.c_str()) &&
+        cJSON_AddStringToObject(event,"result",r.status=="matched" ? "recognized":"unknown") &&
+        cJSON_AddStringToObject(event,"source",r.source.c_str()) &&
+        cJSON_AddStringToObject(event,"gallery_revision",r.revision.c_str()) &&
+        cJSON_AddNumberToObject(event,"similarity",r.score) &&
+        cJSON_AddNumberToObject(event,"timestamp",now) &&
+        cJSON_AddStringToObject(event,"time_quality","system_clock") &&
+        cJSON_AddNumberToObject(event,"uptime_ms",esp_timer_get_time()/1000);
+    if (!built || !cJSON_AddItemToArray(events,event)) { cJSON_Delete(event); return ""; }
+    char *metadata=cJSON_PrintUnformatted(event);
+    bool fits=metadata && strlen(metadata)<=512;
+    free(metadata);
+    // shortcut: legacy NVS metadata queue; migrate with images to the C06 PSRAM queue.
+    if (!fits || !persist_events()) { cJSON_DeleteItemFromArray(events,cJSON_GetArraySize(events)-1); return ""; }
     return id;
 }
 void worker(void *) {
@@ -198,59 +220,59 @@ void worker(void *) {
     char buffer[64]; snprintf(buffer,sizeof(buffer),"%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]); device_id=buffer;
     snprintf(buffer,sizeof(buffer),"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random()); boot_id=buffer;
     load_state(); start_wifi();
-    struct Cooldown { std::string id; int64_t last=0; } cooldown[50];
-    std::string stable_id; int stable_count=0; int64_t stable_at=0, retry_at=0, gallery_at=0, sync_at=0;
+    if (xTaskCreatePinnedToCore(network_worker,"edge_sync",12288,nullptr,2,nullptr,0)!=pdPASS)
+        ESP_LOGE(TAG,"Unable to start sync task; recognition remains local");
+    Presence presence;
     while (true) {
         Input input={}; bool received=xQueueReceive(queue,&input,pdMS_TO_TICKS(100))==pdTRUE;
         int64_t now=esp_timer_get_time();
         if (received) {
             Result result;
-            if (input.valid && now-input.captured<3000000) {
-                if (now>=retry_at && server_match(input,result)) retry_at=0;
-                else { result=edge_match(input,gallery); if (connected() && now>=retry_at) retry_at=now+5000000; }
-            }
+            xSemaphoreTake(state_mutex,portMAX_DELAY);
+            if (input.valid && now-input.captured<3000000) result=edge_match(input,gallery);
             std::string event_id, event_status="none";
             now=esp_timer_get_time();
-            // Never act on a recognition that became stale during a slow HTTP operation.
-            if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); }
-            if (result.status=="matched") {
-                stable_count=(stable_id==result.id && now-stable_at<4000000) ? stable_count+1:1;
-                stable_id=result.id; stable_at=now;
-                Cooldown *slot=nullptr;
-                for (auto &entry:cooldown) if (entry.id==result.id) { slot=&entry; break; }
-                if (!slot) for (auto &entry:cooldown) if (entry.id.empty()) { slot=&entry; break; }
-                if (!slot) slot=&*std::min_element(std::begin(cooldown),std::end(cooldown),[](auto &a,auto &b){return a.last<b.last;});
-                if (stable_count>=2 && (slot->id!=result.id || now-slot->last>=60000000)) {
+            if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); input.no_face=false; }
+            if (presence.observe(result,input.no_face,now)) {
+                if (time(nullptr)<=1700000000) event_status="clock_unready";
+                else {
                     event_id=save_event(result); event_status=event_id.empty() ? "storage_error":"saved";
-                    if (!event_id.empty()) { slot->id=result.id; slot->last=now; }
+                    if (!event_id.empty()) presence.committed();
                 }
-            } else { stable_id.clear(); stable_count=0; }
+            }
+            unsigned samples=gallery ? reinterpret_cast<Header *>(gallery)->count:0;
+            int pending=events ? cJSON_GetArraySize(events):0;
+            xSemaphoreGive(state_mutex);
             cJSON *output=cJSON_CreateObject();
             cJSON_AddStringToObject(output,"status",result.status.c_str()); cJSON_AddStringToObject(output,"source",result.source.c_str());
             cJSON_AddStringToObject(output,"id",result.id.c_str()); cJSON_AddStringToObject(output,"name",result.name.c_str());
             cJSON_AddNumberToObject(output,"similarity",result.score); cJSON_AddStringToObject(output,"gallery_revision",result.revision.c_str());
             cJSON_AddBoolToObject(output,"storage_ready",storage_ready);
-            cJSON_AddNumberToObject(output,"gallery_samples",gallery ? reinterpret_cast<Header *>(gallery)->count:0);
-            cJSON_AddBoolToObject(output,"wifi",connected()); cJSON_AddNumberToObject(output,"pending_events",events ? cJSON_GetArraySize(events):0);
+            cJSON_AddNumberToObject(output,"gallery_samples",samples);
+            cJSON_AddBoolToObject(output,"wifi",connected()); cJSON_AddNumberToObject(output,"pending_events",pending);
             cJSON_AddStringToObject(output,"event_status",event_status.c_str()); cJSON_AddStringToObject(output,"event_id",event_id.c_str());
             char *text=cJSON_PrintUnformatted(output); cJSON_Delete(output);
             if (text) { flockfile(stdout); printf("\n@MATCH:%s\n",text); fflush(stdout); funlockfile(stdout); free(text); }
         }
-        now=esp_timer_get_time();
-        if (connected() && now>=gallery_at) { gallery_at=now+30000000; sync_gallery(); }
-        if (connected() && now>=sync_at) { sync_at=now+2000000; sync_events(); }
+
     }
 }
 }
 extern "C" void hybrid_recognition_start(void) {
     esp_err_t err=nvs_flash_init();
     if (err!=ESP_OK) ESP_LOGE(TAG,"Default NVS init failed: %s",esp_err_to_name(err));
+    state_mutex=xSemaphoreCreateMutex();
+    if (!state_mutex) { ESP_LOGE(TAG,"Unable to allocate state mutex"); return; }
     queue=xQueueCreate(1,sizeof(Input));
-    if (!queue || xTaskCreatePinnedToCore(worker,"hybrid",12288,nullptr,3,nullptr,0)!=pdPASS) { if(queue) vQueueDelete(queue); queue=nullptr; ESP_LOGE(TAG,"Unable to start hybrid task"); }
+    if (!queue || xTaskCreatePinnedToCore(worker,"hybrid",12288,nullptr,3,nullptr,0)!=pdPASS) {
+        if(queue) vQueueDelete(queue);
+        queue=nullptr; vSemaphoreDelete(state_mutex); state_mutex=nullptr;
+        ESP_LOGE(TAG,"Unable to start hybrid task");
+    }
 }
-extern "C" void hybrid_recognition_submit(const float *embedding,int dimensions) {
+extern "C" void hybrid_recognition_submit(const float *embedding,int dimensions,bool no_face) {
     if (!queue) return;
-    Input input={}; input.captured=esp_timer_get_time(); input.valid=embedding && dimensions==512;
+    Input input={}; input.no_face=no_face; input.captured=esp_timer_get_time(); input.valid=embedding && dimensions==512;
     float norm=0;
     if (input.valid) { for (int i=0;i<512;++i) { float v=embedding[i]; input.vector[i]=v; norm+=v*v; if (!std::isfinite(v)) input.valid=false; }
         if (!std::isfinite(norm) || norm<.9f || norm>1.1f) input.valid=false;

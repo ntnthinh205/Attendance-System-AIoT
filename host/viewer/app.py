@@ -1,0 +1,243 @@
+"""Read-only USB camera viewer: python -m host.viewer --port /dev/ttyACM0."""
+import argparse
+import base64
+import binascii
+import json
+import ipaddress
+import secrets
+from pathlib import Path
+from host.gallery.database import FaceDatabase, QUALITY_MESSAGES
+from host.paths import FACES_PATH
+from collections import deque
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import serial
+
+PAGE = Path(__file__).with_name('index.html').read_bytes()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', default='/dev/ttyACM0')
+    parser.add_argument('--http-port', type=int, default=8765)
+    parser.add_argument('--host', default='127.0.0.1', help='Listen address; use computer Wi-Fi IP for LAN viewing')
+    parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--database', default=str(FACES_PATH), help='Local face database JSON file')
+    args = parser.parse_args()
+    try:
+        database = FaceDatabase(args.database)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(f'Cannot load face database: {exc}')
+    try:
+        expose_embeddings = ipaddress.ip_address(args.host).is_loopback
+    except ValueError:
+        expose_embeddings = False
+    access_key = secrets.token_urlsafe(12) if not expose_embeddings else None
+    authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
+    state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0, usb_generation=0, hybrid=False, match=None, match_received=0.)
+    lock = threading.Lock()
+    changed = threading.Condition(lock)
+    timestamps = deque(maxlen=120)
+    stop = threading.Event()
+
+    def receive():
+        last_error = None
+        while not stop.is_set():
+            device = None
+            pending = bytearray()
+            try:
+                device = serial.Serial(args.port, 115200, timeout=0.1, exclusive=True)
+                print(f'USB opened: {args.port}; waiting for frames', flush=True)
+                while not stop.is_set():
+                    pending.extend(device.read(max(1, min(device.in_waiting, 65536))))
+                    while b'\n' in pending:
+                        line, _, rest = pending.partition(b'\n')
+                        pending = bytearray(rest)
+                        if line.startswith(b'@MATCH:'):
+                            try:
+                                result = json.loads(line[7:])
+                                if not isinstance(result, dict) or result.get('source') not in ('edge', 'server'):
+                                    continue
+                                if result.get('status') not in ('matched', 'unknown', 'empty', 'unavailable'):
+                                    continue
+                            except (ValueError, TypeError):
+                                continue
+                            with lock:
+                                state.update(hybrid=True, match=result, match_received=time.monotonic())
+                            continue
+                        if line.startswith(b'@FACE:'):
+                            try:
+                                face = json.loads(line[6:])
+                                if not isinstance(face, dict) or face.get('model') != 'MBF_S8_V1':
+                                    continue
+                                if len(face.get('embedding', [])) != face.get('dimensions'):
+                                    continue
+                            except (ValueError, TypeError):
+                                continue
+                            with lock:
+                                state.update(face=face, face_received=time.monotonic(), face_sequence=state['face_sequence']+1)
+                                changed.notify_all()
+                            continue
+                        if b'face_ai:' in line or b'camera_stream:' in line or b'Guru Meditation' in line or b'hybrid:' in line:
+                            print(line.decode(errors='replace'), flush=True)
+                        if not line.startswith(b'@CAMERA:'):
+                            continue
+                        try:
+                            data = base64.b64decode(line[8:].strip(), validate=True)
+                        except (ValueError, binascii.Error):
+                            continue
+                        if not (data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9')):
+                            continue
+                        with lock:
+                            state.update(frame=data, frames=state['frames']+1,
+                                         received=time.monotonic(), error='')
+                            count = state['frames']
+                            timestamps.append(state['received'])
+                            changed.notify_all()
+                        if count == 1:
+                            print(f'First JPEG received: {len(data)} bytes', flush=True)
+                    if len(pending) > 2_000_000:
+                        pending.clear()
+            except (serial.SerialException, OSError) as exc:
+                message = f'USB disconnected: {exc}. Đang tự kết nối lại; kiểm tra cáp USB/nguồn bo.'
+                with changed:
+                    state.update(error=message, frame=None, face=None, received=0., face_received=0.,
+                                 usb_generation=state['usb_generation']+1, match=None, match_received=0.)
+                    timestamps.clear()
+                    changed.notify_all()
+                if message != last_error:
+                    print(message, flush=True)
+                    last_error = message
+            finally:
+                if device is not None:
+                    try:
+                        device.close()
+                    except OSError:
+                        pass
+            stop.wait(1)
+
+    class Handler(BaseHTTPRequestHandler):
+        def json_response(self, code, payload):
+            body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self):
+            # Loopback/custom headers are not Manager face authentication (N16).
+            self.json_response(403, dict(error='Cần Manager Mode xác thực khuôn mặt và máy chủ khả dụng.'))
+
+        def do_GET(self):
+            if authorization and not secrets.compare_digest(self.headers.get('Authorization', ''), authorization):
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="ESP32 Camera"')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            self.connection.settimeout(5)
+            path = self.path.split('?')[0]
+            if path == '/stream':
+                self.send_response(200)
+                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                last = 0
+                try:
+                    while not stop.is_set():
+                        with changed:
+                            changed.wait_for(lambda: state['frames'] != last or stop.is_set(), timeout=2)
+                            if stop.is_set():
+                                break
+                            frame, count = state['frame'], state['frames']
+                        if frame is None or count == last:
+                            continue
+                        last = count
+                        self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ' +
+                                         str(len(frame)).encode() + b'\r\n\r\n' + frame + b'\r\n')
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                    pass
+                return
+            with lock:
+                frame = state['frame']
+                recent = [t for t in timestamps if time.monotonic() - t < 5]
+                fps = round((len(recent)-1)/(recent[-1]-recent[0]), 1) if len(recent)>1 else 0
+                face = state['face']
+                face_summary = {k: v for k, v in face.items() if k != 'embedding'} if face else None
+                status = dict(face=face_summary, face_age=round(time.monotonic()-state['face_received'],1) if face else None, frames=state['frames'], fps=fps, error=state['error'],
+                              age=round(time.monotonic()-state['received'], 1) if frame else None)
+                hybrid = state['hybrid']
+                match = state['match']
+                match_age = time.monotonic()-state['match_received']
+            fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
+            status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
+                          people=database.people(), enrollment_enabled=False)
+            if hybrid and match and match.get('source') == 'edge':
+                status['recognition'] = match if fresh and match_age <= 3 else dict(status='unavailable', reason='Đang chờ kết quả từ ESP32.')
+            quality = face.get('quality') if face else None
+            if fresh and isinstance(quality, dict) and quality.get('accepted') is not True:
+                status['recognition'] = dict(status='unavailable', source='edge' if hybrid else 'computer', reason=QUALITY_MESSAGES.get(quality.get('status'), 'Khuôn mặt chưa đạt chất lượng.'))
+            status['hybrid'] = hybrid
+            if path == '/':
+                code, mime, body = 200, 'text/html; charset=utf-8', PAGE
+            elif path == '/frame.jpg':
+                code, mime, body = (200, 'image/jpeg', frame) if frame else (503, 'text/plain', b'Waiting for camera')
+            elif path == '/face':
+                if expose_embeddings:
+                    code, mime, body = 200, 'application/json', json.dumps(face).encode()
+                else:
+                    code, mime, body = 403, 'application/json', b'{"error":"Embedding access disabled in LAN mode"}'
+            elif path == '/status':
+                code, mime, body = 200, 'application/json', json.dumps(status).encode()
+            else:
+                code, mime, body = 404, 'text/plain', b'Not found'
+            self.send_response(code)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *_):
+            pass
+
+    try:
+        server = ThreadingHTTPServer((args.host, args.http_port), Handler)
+        reader = threading.Thread(target=receive, daemon=True)
+        reader.start()
+        browser_host = '127.0.0.1' if args.host == '0.0.0.0' else args.host
+        url = f'http://{browser_host}:{args.http_port}'
+        print(f'Camera viewer: {url}', flush=True)
+        print(f'Read-only diagnostic roster: {database.path}; recognition runs on Edge', flush=True)
+        if access_key:
+            print(f'LAN login: camera / {access_key}', flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+    finally:
+        stop.set()
+        with changed:
+            changed.notify_all()
+        if 'reader' in locals():
+            reader.join(timeout=2)
+
+
+if __name__ == '__main__':
+    main()

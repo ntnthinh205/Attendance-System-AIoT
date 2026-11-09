@@ -5,9 +5,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from face_database import FaceDatabase
+from host.gallery.database import FaceDatabase
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'esp32s3-test'
 
 
 class QualityTests(unittest.TestCase):

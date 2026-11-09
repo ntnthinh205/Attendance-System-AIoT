@@ -1,0 +1,38 @@
+{% extends 'frontend/base.html' %}
+{% block content %}
+<div class="page-heading"><div><h1>{{ title }}</h1><p>{{ event_count }} sự kiện đã lưu; {{ unsynced_count }} sự kiện chưa có giờ hợp lệ trong bộ lọc.</p></div><a class="button secondary" href="{{ request.get_full_path }}">Làm mới</a></div>
+{% if section != 'detections' and filter_form.is_valid %}<p><a class="button secondary" href="{% url 'export_csv' %}?{{ request.GET.urlencode }}">Xuất CSV</a></p>{% endif %}
+<div class="panel-shell"><section class="panel">
+  {{ filter_form.non_field_errors }}
+  <form method="get" class="filter-bar">
+    <div class="field"><label for="id_from_date">Từ ngày</label><input type="date" id="id_from_date" name="from" value="{{ filter_form.from_date.value }}" required>{{ filter_form.from_date.errors }}</div>
+    <div class="field"><label for="id_to_date">Đến ngày</label><input type="date" id="id_to_date" name="to" value="{{ filter_form.to_date.value }}" required>{{ filter_form.to_date.errors }}</div>
+    <div class="field grow"><label for="id_employee_id">Employee ID</label>{{ filter_form.employee_id }}{{ filter_form.employee_id.errors }}</div>
+    <button type="submit" class="button secondary">Lọc</button>
+  </form>
+  <p>Giờ hiển thị theo Asia/Ho_Chi_Minh. Sự kiện chưa đồng bộ giờ được lọc theo ngày server nhận và không tính giờ vào/ra.</p>
+  {% if page_obj %}
+  <div class="table-scroll" role="region" aria-label="Dữ liệu ESP32" tabindex="0"><table>
+  {% if section == 'detections' %}
+    <thead><tr><th>Danh tính</th><th>Event ID / Thiết bị</th><th>Loại sự kiện</th><th>Thời điểm phát sinh</th><th>Server nhận</th><th>Nguồn / Similarity</th></tr></thead>
+    <tbody>{% for item in page_obj %}<tr>
+      <td><strong>{% if item.result == 'unknown' %}Unknown{% else %}{{ item.employee_name|default:item.employee_id }}{% endif %}</strong><span class="cell-note">{{ item.employee_id }}</span></td>
+      <td><code>{{ item.event_id }}</code><span class="cell-note">{{ item.device_id }}</span></td>
+      <td>{{ item.get_event_type_display|default:'Nhận diện' }}</td>
+      <td>{% if item.detected_at %}{{ item.detected_at|date:'d/m/Y H:i:s' }}{% else %}<span class="badge warning">Chưa đồng bộ giờ</span>{% endif %}</td>
+      <td>{{ item.received_at|date:'d/m/Y H:i:s' }}</td>
+      <td>{{ item.source }}<span class="cell-note">{{ item.similarity|floatformat:4 }}</span></td>
+    </tr>{% endfor %}</tbody>
+  {% else %}
+    <thead><tr><th>Danh tính</th><th>Ngày công</th><th>Giờ vào</th><th>Giờ ra ước tính</th><th>Số lần ghi nhận</th><th>Trạng thái</th></tr></thead>
+    <tbody>{% for row in page_obj %}<tr>
+      <td><strong>{{ row.employee_name|default:row.employee_id }}</strong><span class="cell-note">{{ row.employee_id }}</span></td>
+      <td>{{ row.work_date|date:'d/m/Y' }}</td><td>{{ row.first_seen|date:'H:i:s' }}</td><td>{{ row.last_seen|date:'H:i:s' }}{% if row.count == 1 %}<span class="cell-note">Một lần ghi nhận</span>{% endif %}</td><td>{{ row.count }}</td><td>{{ row.labels|join:'; ' }}</td>
+    </tr>{% endfor %}</tbody>
+  {% endif %}
+  </table></div>
+  {% else %}{% include 'frontend/components/empty.html' %}{% endif %}
+  {% include 'frontend/components/pagination.html' %}
+</section></div>
+<div class="context-note"><p>Unknown được giữ trong lịch sử, không tính điểm danh. Luồng hiện tại chưa gửi ảnh. Đây là dữ liệu quan sát; giờ cuối chưa xác nhận thời điểm rời văn phòng. Chưa xác định vắng mặt khi chưa có danh sách nhân viên có hiệu lực.</p></div>
+{% endblock %}
