@@ -8,6 +8,7 @@ from .database import FaceDatabase, normalized
 HEADER = struct.Struct('<8s64sffI')
 RECORD = struct.Struct('<64s320s512f')
 MAX_SAMPLES = 50
+CANONICAL_RECORD = struct.Struct('<64s320sIIB3x512f')
 
 
 def gallery(database, threshold=0.5, margin=0.05):
@@ -43,3 +44,33 @@ def gallery(database, threshold=0.5, margin=0.05):
         for sample in person['samples']:
             sample['embedding'] = normalized(list(struct.unpack('<512f', struct.pack('<512f', *sample['embedding']))))
     return binary, trimmed, revision
+
+
+def canonical_snapshot(people, threshold=0.5, margin=0.05):
+    """V3 includes authority/template versions and roles, sourced only from PostgreSQL."""
+    if not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
+        raise ValueError('Invalid threshold/margin')
+    if not 1 <= len(people) <= 50:
+        raise ValueError('Canonical gallery requires 1–50 active employees')
+    records, members = [], {}
+    for person in sorted(people, key=lambda p: p['employee_id']):
+        identity, name = person['employee_id'].encode(), person['name'].encode('utf-8')
+        if not 1 <= len(identity) <= 63 or not 1 <= len(name) <= 319 or b'\0' in identity or b'\0' in name:
+            raise ValueError('Invalid identity/name for gallery')
+        if person['employee_id'] in members or person['role'] not in ('employee', 'manager'):
+            raise ValueError('Duplicate identity or invalid role')
+        if any(isinstance(person[key], bool) or not isinstance(person[key], int) or
+               not 1 <= person[key] <= 0xffffffff for key in ('version', 'template_version')):
+            raise ValueError('Invalid Employee/template version')
+        vector = normalized(person['embedding'])
+        if len(vector) != 512:
+            raise ValueError('MBF_S8_V1 requires 512 dimensions')
+        records.append(CANONICAL_RECORD.pack(identity, name, person['version'], person['template_version'],
+                                            int(person['role'] == 'manager'), *vector))
+        members[person['employee_id']] = {key: person[key] for key in ('name', 'role', 'version', 'template_version')}
+    raw = b''.join(records)
+    revision = hashlib.sha256(struct.pack('<ffI', threshold, margin, len(records)) + raw).hexdigest()
+    binary = HEADER.pack(b'MBF512V3', revision.encode(), threshold, margin, len(records)) + raw
+    if len(binary) > 128 * 1024:
+        raise ValueError('Canonical gallery exceeds 128 KiB')
+    return binary, members, revision

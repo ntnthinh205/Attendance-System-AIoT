@@ -1,25 +1,36 @@
 """Application factory and HTTP boundary; importing never opens the database."""
 from contextlib import asynccontextmanager
 from pathlib import Path
+import hashlib
 import secrets
+import time
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import psycopg
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from pydantic import ValidationError
 
 from host.gallery.database import FaceDatabase
 from host.gallery.snapshot import gallery
-from .schemas import AttendanceEvent, EventAck
+from host.paths import PRIVATE_MEDIA_ROOT
+from .detections import store_detection
+from .gallery import publish_gallery
+from .schemas import AttendanceEvent, DetectionMetadata, EventAck
 from .storage import check_storage, store_event
 
 
-def create_app(database_path, database_url, token, threshold=.5, margin=.05):
+def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
+               device_id=None, media_root=PRIVATE_MEDIA_ROOT):
     """Application factory; importing this module never opens the production database."""
     if not isinstance(token, str) or not token or not token.isascii() or any(ord(c)<33 or ord(c)>126 for c in token):
         raise ValueError('A non-empty ASCII API token is required')
+    token_digest = hashlib.sha256(token.encode('ascii')).digest()
     database_path = Path(database_path)
     if not database_url:
         raise ValueError('DATABASE_URL is required; migrate the web database before starting the server')
@@ -39,28 +50,47 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05):
     bearer = HTTPBearer(auto_error=False)
 
     def authorize(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-        if credentials is None or credentials.scheme.lower()!='bearer' or not secrets.compare_digest(credentials.credentials.encode('utf-8'), token.encode('ascii')):
+        if credentials is None or credentials.scheme.lower()!='bearer' or not secrets.compare_digest(
+                hashlib.sha256(credentials.credentials.encode('utf-8')).digest(), token_digest):
             raise HTTPException(401, 'Unauthorized', headers={'WWW-Authenticate':'Bearer'})
+
+    def error_response(request, status, message, headers=None):
+        if request.url.path == '/api/edge/detections':
+            code = {400: 'invalid_payload', 401: 'invalid_device_credentials', 403: 'device_mismatch',
+                    409: 'id_conflict', 413: 'payload_too_large', 415: 'unsupported_media_type',
+                    422: 'invalid_payload', 503: 'storage_unavailable'}.get(status, 'request_failed')
+            body = {'error': {'code': code, 'message': message}}
+        else:
+            body = {'error': message}
+        return JSONResponse(body, status_code=status, headers={'Cache-Control': 'no-store', **(headers or {})})
 
     @app.middleware('http')
     async def request_limits(request: Request, call_next):
         if request.method=='POST':
+            limit = 65536 if request.url.path == '/api/edge/detections' else 32768
             try:
                 length=int(request.headers.get('content-length','0'))
             except ValueError:
-                return JSONResponse({'error':'Invalid Content-Length'}, status_code=400)
-            if length<0 or length>32768:
-                return JSONResponse({'error':'Request body exceeds 32 KB'}, status_code=413)
-            body=await request.body()
-            if not body or len(body)>32768:
-                return JSONResponse({'error':'Expected a JSON body of at most 32 KB'}, status_code=413)
+                return error_response(request, 400, 'Invalid Content-Length')
+            if length<0 or length>limit:
+                return error_response(request, 413, 'Request body exceeds the endpoint limit')
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > limit:
+                    return error_response(request, 413, 'Request body exceeds the endpoint limit')
+                body.extend(chunk)
+            if not body:
+                return error_response(request, 413, 'Expected a bounded, non-empty request body')
+            # Replay only the bounded buffer through Starlette's cached request.
+            request._body = bytes(body)
         response=await call_next(request)
         response.headers['Cache-Control']='no-store'
         return response
 
     @app.exception_handler(HTTPException)
+    @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc):
-        return JSONResponse({'error':exc.detail}, status_code=exc.status_code, headers=exc.headers)
+        return error_response(request, exc.status_code, exc.detail, exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -73,6 +103,20 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05):
         return {'status':'ok', 'service':'esp32-hybrid', 'framework':'FastAPI', 'storage':'postgresql'}
 
     secure=[Depends(authorize)]
+
+    @app.get('/v1/time', dependencies=secure, tags=['Service'])
+    def device_time():
+        return {'timestamp': int(time.time())}
+
+    @app.get('/v2/gallery', dependencies=secure, response_class=Response, tags=['Recognition'])
+    def canonical_gallery():
+        try:
+            binary, _ = publish_gallery(database_url, threshold, margin)
+            return Response(binary, media_type='application/octet-stream')
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(503, 'Canonical gallery is not ready; initialize Employee/Face Data') from exc
+        except psycopg.Error as exc:
+            raise HTTPException(503, 'Canonical gallery storage unavailable') from exc
 
     @app.get('/v1/gallery', dependencies=secure, tags=['Recognition'],
              response_class=Response, responses={200:{'content':{'application/octet-stream':{}}}})
@@ -90,5 +134,27 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05):
     @app.post('/v1/events', dependencies=secure, response_model=EventAck, tags=['Attendance'])
     async def attendance(data: AttendanceEvent, request: Request):
         return await run_in_threadpool(store_event, await request.json(), database_path, database_url)
+
+    @app.post('/api/edge/detections', dependencies=secure, tags=['Attendance'])
+    async def detection(request: Request):
+        if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'multipart/form-data':
+            raise HTTPException(415, 'Expected multipart metadata and JPEG image')
+        async with request.form(max_files=1, max_fields=1, max_part_size=512) as form:
+            if len(form.multi_items()) != 2 or set(form) != {'metadata', 'image'}:
+                raise HTTPException(400, 'Expected exactly one metadata field and one image')
+            raw, upload = form['metadata'], form['image']
+            if not isinstance(raw, str) or len(raw.encode('utf-8')) > 512 or not isinstance(upload, UploadFile):
+                raise HTTPException(400, 'Metadata must be UTF-8 JSON of at most 512 bytes')
+            if upload.content_type != 'image/jpeg':
+                raise HTTPException(415, 'Expected a JPEG image part')
+            try:
+                metadata = DetectionMetadata.model_validate_json(raw)
+            except ValidationError as exc:
+                raise HTTPException(400, 'Invalid detection metadata') from exc
+            image = await upload.read(32769)
+        if not 0 < len(image) <= 32768:
+            raise HTTPException(413, 'JPEG must contain 1–32768 bytes')
+        result, created = await run_in_threadpool(store_detection, metadata, image, database_url, media_root, device_id)
+        return JSONResponse(result, status_code=201 if created else 200)
 
     return app

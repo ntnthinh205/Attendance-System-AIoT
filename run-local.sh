@@ -17,6 +17,7 @@ case "$service" in
     web) exec .venv/bin/python web/manage.py runserver 127.0.0.1:8000 "$@" ;;
     viewer) exec .venv/bin/python -m host.viewer "$@" ;;
     manage) exec .venv/bin/python web/manage.py "$@" ;;
+    retention) exec .venv/bin/python web/manage.py expire_images --watch "$@" ;;
     firmware)
         if [[ ! -f .tools/esp-idf/export.sh ]]; then
             echo 'Install the local ESP-IDF tools first; see README.md.' >&2
@@ -37,5 +38,5 @@ case "$service" in
         cd esp32s3-test
         exec idf.py "$@"
         ;;
-    *) echo 'Usage: ./run-local.sh {api|web|viewer|manage|firmware} [arguments...]' >&2; exit 2 ;;
+    *) echo 'Usage: ./run-local.sh {api|web|viewer|manage|retention|firmware} [arguments...]' >&2; exit 2 ;;
 esac

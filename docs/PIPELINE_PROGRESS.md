@@ -3,7 +3,9 @@
 Baseline: `web/Report.pdf`, SRS v1.2, and `AGENTS.md`. This is a work ledger,
 not a change to acceptance criteria. The user's complete pipeline goal remains
 active until its requirements are implemented and verified. Commit each coherent
-tested increment, excluding credentials, biometric data, runtime data and binaries.
+increment, excluding credentials, biometric data, runtime data and binaries.
+Current implementation increments are explicitly unverified until the complete
+pipeline is assembled; test writing/execution and live rollout follow that phase.
 
 ## Implementation stages
 
@@ -11,10 +13,10 @@ tested increment, excluding credentials, biometric data, runtime data and binari
 |---|---|---|
 | Existing integration baseline | C02, C08–C09, C13–C14 | Commit `bb51234`; 46 regression tests. Existing S3 local recognition, metadata ingestion, read-only live pages and CSV. Not full SRS completion. |
 | Canonical server schema and safe identity bootstrap | C10/C16, §4.3; foundation for F03–F13 | Add Employee/activity/template/snapshot, durable Attendance/Correction/Audit models and image metadata. Import existing identities/templates without altering source files, accounts or historical timestamps. Manager bootstrap requires an explicit identity/account mapping. Verified: 15 Django/PostgreSQL tests (including four identity tests) and 19 host/contract tests pass; no migration drift. Live migration/import is not yet applied. |
-| Complete detection ingestion and time | F02/F06–F09; C06–C09/C14; N05/N09–N12 | Pending: corresponding JPEG, strict identity/activity/snapshot validation, capture-clock readiness, bounded 20-image PSRAM queue, commit-before-ACK and automatic attendance. Legacy records stay readable and unchanged. |
-| Local Manager workflow and canonical gallery | F03–F05; U002/U007; C10–C12/C16; N03/N16 | Pending: device-bound face-authenticated local sessions, idle expiry, attendance pause, explicit delete reauthentication, server-committed CRUD, versioned gallery and cache-application feedback. No web Employee CRUD. |
+| Complete detection ingestion and time | F02/F06–F09; C06–C09/C14; N05/N09–N12 | Server implementation added: strict bounded multipart JPEG/metadata, device binding, canonical activity/snapshot validation, durable image writes, immutable hash/retry identity and atomic automatic attendance preserving corrections. Authenticated time endpoint added. Pending: firmware capture clock, 20-image PSRAM queue, wiring and verification. Legacy records stay readable and unchanged. |
+| Local Manager workflow and canonical gallery | F03–F05; U002/U007; C10–C12/C16; N03/N16 | Canonical V3 gallery publisher/export added: PostgreSQL source, per-Employee/template versions, roles and registered immutable snapshots within 128 KiB. Pending: firmware reader, device-bound face-authenticated local sessions, idle expiry, attendance pause, delete reauthentication, server-committed CRUD and cache-application feedback. No web Employee CRUD. |
 | Live role-aware attendance and correction workflows | F10–F13; C14–C16; N11–N14/N19/N21 | Pending: Employee self-scope, Manager scope, effective vs calculated times, absence, atomic corrections/audit, shared page/CSV results. |
-| Private images and deployment security | N15/N17–N18; C17 | Pending: authenticated image reads, capture-based 30-day expiry/deletion, HTTPS and verified certificates/hostname. |
+| Private images and deployment security | N15/N17–N18; C17 | Private durable storage and capture-based expiry/orphan cleanup implemented, with a PostgreSQL-notified deadline worker. Pending: Manager-only image reads, worker verification and deployment, HTTPS and verified certificates/hostname. |
 | End-to-end and acceptance evidence | AT01–AT14; C01/C18; N01/N04–N07/N20/N22 | Pending: real device → PostgreSQL → rendered website evidence plus failure/concurrency/queue tests and measured hardware gates. Retained S3 is a development target; it cannot prove classic ESP32-CAM acceptance. |
 
 ## Preservation rules during rollout
@@ -29,3 +31,8 @@ tested increment, excluding credentials, biometric data, runtime data and binari
   must use genuine device events, not synthetic rows in the live attendance DB.
 - Green unit tests alone do not prove performance, image retention scheduling,
   hardware accuracy, TLS deployment or the complete user workflow.
+
+Implementation references: [FastAPI multipart forms/files](https://fastapi.tiangolo.com/tutorial/request-forms-and-files/)
+and [Pillow image verification/loading](https://pillow.readthedocs.io/en/stable/reference/Image.html).
+The added multipart/JPEG decoder dependencies replace ad-hoc parsing at the upload
+trust boundary; they are not required by the embedded firmware tool environment.

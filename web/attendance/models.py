@@ -100,6 +100,12 @@ class Event(models.Model):
             models.CheckConstraint(condition=models.Q(event_type__isnull=True) |
                                    models.Q(event_type__in=['check_in', 'check_out']), name='event_type_valid'),
             models.CheckConstraint(condition=models.Q(similarity__gte=-1, similarity__lte=1), name='event_score_valid'),
+            models.CheckConstraint(condition=models.Q(schema_version=1) | (
+                models.Q(schema_version=2, source='edge', detected_at__isnull=False, image_expires_at__isnull=False,
+                         content_hash__regex=r'^[a-f0-9]{64}$', image_hash__regex=r'^[a-f0-9]{64}$') &
+                (models.Q(result='recognized', identity__isnull=False) | models.Q(result='unknown', identity__isnull=True)) &
+                ((~models.Q(image_key='') & models.Q(image_deleted_at__isnull=True)) |
+                 models.Q(image_key='', image_deleted_at__isnull=False))), name='complete_detection_contract'),
         ]
 
 
