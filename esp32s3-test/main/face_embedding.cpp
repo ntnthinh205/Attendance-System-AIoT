@@ -64,13 +64,9 @@ void worker(void *)
                                   faces.empty(),frame.jpeg,frame.len,frame.captured,frame.capture_ms);
         // Keep the JSON record atomic relative to camera JPEG records.
         flockfile(stdout);
-        printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d,\"embedding\":[",
+        printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d",
                (unsigned)faces.size(), (detected-start)/1000., (finished-detected)/1000., feat ? feat->get_size() : 0);
-        if (feat) {
-            const float *values = feat->get_element_ptr<float>();
-            for (int i = 0; i < feat->get_size(); ++i) printf("%s%.6f", i ? "," : "", values[i]);
-        }
-        printf("],\"image_width\":%u,\"image_height\":%u,\"boxes\":[", frame.width, frame.height);
+        printf(",\"image_width\":%u,\"image_height\":%u,\"boxes\":[", frame.width, frame.height);
         bool first = true;
         for (const auto &face : faces) {
             if (face.box.size() < 4) continue;

@@ -84,8 +84,10 @@ def main():
                                 face = json.loads(line[6:])
                                 if not isinstance(face, dict) or face.get('model') != 'MBF_S8_V1':
                                     continue
-                                if len(face.get('embedding', [])) != face.get('dimensions'):
+                                if face.get('dimensions') not in (0, 512):
                                     continue
+                                # Old firmware may still transmit vectors; never retain or expose them.
+                                face.pop('embedding', None)
                             except (ValueError, TypeError):
                                 continue
                             with lock:
@@ -206,10 +208,7 @@ def main():
             elif path == '/frame.jpg':
                 code, mime, body = (200, 'image/jpeg', frame) if frame else (503, 'text/plain', b'Waiting for camera')
             elif path == '/face':
-                if expose_embeddings:
-                    code, mime, body = 200, 'application/json', json.dumps(face).encode()
-                else:
-                    code, mime, body = 403, 'application/json', b'{"error":"Embedding access disabled in LAN mode"}'
+                code, mime, body = 410, 'application/json', b'{"error":"Face vectors stay on the Edge; use local Manager Mode"}'
             elif path == '/status':
                 code, mime, body = 200, 'application/json', json.dumps(status).encode()
             else:
