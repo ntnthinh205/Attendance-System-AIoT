@@ -4,19 +4,27 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from host.gallery.database import FaceDatabase
-from host.gallery.snapshot import gallery
+import struct
+from host.gallery.snapshot import validate_canonical_snapshot
 
 p = argparse.ArgumentParser()
 p.add_argument('--database', required=True)
 p.add_argument('--config', required=True)
 p.add_argument('--output', required=True)
 p.add_argument('--quality', required=True)
+p.add_argument('--snapshot', help='Canonical PostgreSQL snapshot exported by manage export_gallery')
 a = p.parse_args()
 config = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
 output = Path(a.output)
 output.mkdir(parents=True, exist_ok=True)
-binary, _, _ = gallery(FaceDatabase(a.database), config.get('threshold', .5), config.get('match_margin', .05))
+snapshot = Path(a.snapshot) if a.snapshot else Path(a.database).with_name('gallery_snapshot.bin')
+if not snapshot.exists():
+    raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
+binary = snapshot.read_bytes()
+threshold, margin = validate_canonical_snapshot(binary)
+if (struct.pack('<ff', threshold, margin) !=
+        struct.pack('<ff', config.get('threshold', .5), config.get('match_margin', .05))):
+    raise ValueError('Snapshot policy differs from configuration; export the canonical gallery again')
 (output/'edge_gallery.bin').write_bytes(binary)
 keys = {'wifi_ssid':'', 'wifi_password':'', 'server_url':'', 'api_token':''}
 lines = ['#pragma once']

@@ -74,3 +74,31 @@ def canonical_snapshot(people, threshold=0.5, margin=0.05):
     if len(binary) > 128 * 1024:
         raise ValueError('Canonical gallery exceeds 128 KiB')
     return binary, members, revision
+
+
+def validate_canonical_snapshot(binary):
+    if not HEADER.size <= len(binary) <= 128 * 1024:
+        raise ValueError('Invalid canonical snapshot size')
+    magic, revision, threshold, margin, count = HEADER.unpack_from(binary)
+    if magic != b'MBF512V3' or count > 50 or len(binary) != HEADER.size + count * CANONICAL_RECORD.size:
+        raise ValueError('Incompatible or partial canonical snapshot')
+    if not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
+        raise ValueError('Invalid snapshot matching policy')
+    if revision != hashlib.sha256(binary[72:]).hexdigest().encode():
+        raise ValueError('Snapshot checksum mismatch')
+    identities = set()
+    for index in range(count):
+        offset = HEADER.size + index * CANONICAL_RECORD.size
+        identity, name, version, template_version, role, *vector = CANONICAL_RECORD.unpack_from(binary, offset)
+        if b'\0' not in identity or b'\0' not in name or not identity[0] or not name[0]:
+            raise ValueError('Invalid snapshot identity/name')
+        identity = identity.split(b'\0', 1)[0].decode('utf-8')
+        name.split(b'\0', 1)[0].decode('utf-8')
+        if identity in identities or not version or not template_version or role not in (0, 1):
+            raise ValueError('Invalid identity, role or version in snapshot')
+        if binary[offset + 393:offset + 396] != b'\0\0\0':
+            raise ValueError('Invalid snapshot reserved bytes')
+        if any(not math.isfinite(value) for value in vector) or not .9 <= sum(value * value for value in vector) <= 1.1:
+            raise ValueError('Invalid snapshot vector')
+        identities.add(identity)
+    return threshold, margin

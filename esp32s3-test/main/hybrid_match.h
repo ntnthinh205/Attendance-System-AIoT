@@ -9,17 +9,23 @@ namespace hybrid_core {
 constexpr size_t MAX_RECORDS = 50;
 #pragma pack(push, 1)
 struct Header { char magic[8]; char revision[64]; float threshold; float margin; uint32_t count; };
-struct Record { char id[64]; char name[320]; float vector[512]; };
+struct Record { char id[64]; char name[320]; uint32_t version, template_version; uint8_t role, reserved[3]; float vector[512]; };
 #pragma pack(pop)
-static_assert(sizeof(Header) == 84 && sizeof(Record) == 2432);
+static_assert(sizeof(Header) == 84 && sizeof(Record) == 2444);
 constexpr size_t MAX_GALLERY = sizeof(Header) + MAX_RECORDS * sizeof(Record);
 static_assert(MAX_GALLERY <= 128 * 1024);
-struct Input { float vector[512]; bool valid; bool no_face; int64_t captured; uint32_t quality_generation; };
-struct Result { std::string status="unavailable", id, name, revision, source="edge"; float score=0; };
+struct Input {
+    float vector[512]; bool valid; bool no_face; int64_t captured, capture_ms;
+    uint32_t quality_generation; uint8_t *jpeg; size_t jpeg_size;
+};
+struct Result {
+    std::string status="unavailable", id, name, revision, source="edge";
+    float score=0; uint32_t version=0, template_version=0; bool manager=false;
+};
 inline bool valid_gallery(const uint8_t *data, size_t length) {
     if (length < sizeof(Header) || length > MAX_GALLERY) return false;
     const auto *h = reinterpret_cast<const Header *>(data);
-    if (memcmp(h->magic,"MBF512V2",8) || h->count>MAX_RECORDS || length!=sizeof(Header)+h->count*sizeof(Record) ||
+    if (memcmp(h->magic,"MBF512V3",8) || h->count>MAX_RECORDS || length!=sizeof(Header)+h->count*sizeof(Record) ||
         !std::isfinite(h->threshold) || h->threshold < -1 || h->threshold > 1 ||
         !std::isfinite(h->margin) || h->margin<0 || h->margin>2) return false;
     for (char c : h->revision) if (!((c>='0' && c<='9') || (c>='a' && c<='f'))) return false;
@@ -27,6 +33,7 @@ inline bool valid_gallery(const uint8_t *data, size_t length) {
     for (uint32_t i=0;i<h->count;++i) {
         const auto &r=records[i];
         if (!r.id[0] || !r.name[0] || !memchr(r.id,0,sizeof(r.id)) || !memchr(r.name,0,sizeof(r.name))) return false;
+        if (!r.version || !r.template_version || r.role>1 || r.reserved[0] || r.reserved[1] || r.reserved[2]) return false;
         float norm=0;
         for (float v:r.vector) { if (!std::isfinite(v)) return false; norm+=v*v; }
         if (norm<.9f || norm>1.1f) return false;
@@ -50,7 +57,10 @@ inline Result edge_match(const Input &input, const uint8_t *gallery) {
         if (score>best) { second=best; best=score; winner=&records[i]; } else second=std::max(second,score);
     }
     result.score=std::clamp(best,-1.f,1.f);
-    if (winner && best>=h->threshold && (second==-2 || best-second>=h->margin)) { result.status="matched"; result.id=winner->id; result.name=winner->name; }
+    if (winner && best>=h->threshold && (second==-2 || best-second>=h->margin)) {
+        result.status="matched"; result.id=winner->id; result.name=winner->name;
+        result.version=winner->version; result.template_version=winner->template_version; result.manager=winner->role==1;
+    }
     else result.status="unknown";
     return result;
 }

@@ -37,7 +37,8 @@ def main():
         expose_embeddings = False
     access_key = secrets.token_urlsafe(12) if not expose_embeddings else None
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
-    state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0, usb_generation=0, hybrid=False, match=None, match_received=0.)
+    state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
+                 usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.)
     lock = threading.Lock()
     changed = threading.Condition(lock)
     timestamps = deque(maxlen=120)
@@ -56,6 +57,16 @@ def main():
                     while b'\n' in pending:
                         line, _, rest = pending.partition(b'\n')
                         pending = bytearray(rest)
+                        if line.startswith(b'@DEVICE:'):
+                            try:
+                                status = json.loads(line[8:])
+                                if not isinstance(status, dict) or not isinstance(status.get('device_id'), str):
+                                    continue
+                            except (ValueError, TypeError):
+                                continue
+                            with lock:
+                                state.update(device=status, device_received=time.monotonic())
+                            continue
                         if line.startswith(b'@MATCH:'):
                             try:
                                 result = json.loads(line[7:])
@@ -106,6 +117,7 @@ def main():
                 with changed:
                     state.update(error=message, frame=None, face=None, received=0., face_received=0.,
                                  usb_generation=state['usb_generation']+1, match=None, match_received=0.)
+                    state.update(device=None, device_received=0.)
                     timestamps.clear()
                     changed.notify_all()
                 if message != last_error:
@@ -178,6 +190,7 @@ def main():
                 hybrid = state['hybrid']
                 match = state['match']
                 match_age = time.monotonic()-state['match_received']
+                device = state['device'] if time.monotonic()-state['device_received'] <= 3 else None
             fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
             status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
                           people=database.people(), enrollment_enabled=False)
@@ -187,6 +200,7 @@ def main():
             if fresh and isinstance(quality, dict) and quality.get('accepted') is not True:
                 status['recognition'] = dict(status='unavailable', source='edge' if hybrid else 'computer', reason=QUALITY_MESSAGES.get(quality.get('status'), 'Khuôn mặt chưa đạt chất lượng.'))
             status['hybrid'] = hybrid
+            status['device'] = device
             if path == '/':
                 code, mime, body = 200, 'text/html; charset=utf-8', PAGE
             elif path == '/frame.jpg':

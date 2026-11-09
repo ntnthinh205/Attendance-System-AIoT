@@ -1,10 +1,14 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 void hybrid_recognition_start(void);
-void hybrid_recognition_submit(const float *embedding, int dimensions, bool no_face);
+/* Takes ownership of jpeg, including when the queue is unavailable or the input is rejected. */
+void hybrid_recognition_submit(const float *embedding, int dimensions, bool no_face,
+                               uint8_t *jpeg, size_t jpeg_size, int64_t captured, int64_t capture_ms);
 #ifdef __cplusplus
 }
 #endif

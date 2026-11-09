@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <sys/time.h>
 #include "human_face_detect.hpp"
 #include "human_face_recognition.hpp"
 #include "img_converters.h"
@@ -15,7 +16,7 @@
 #include "freertos/task.h"
 
 namespace {
-struct Frame { uint8_t *jpeg; size_t len; uint16_t width; uint16_t height; };
+struct Frame { uint8_t *jpeg; size_t len; uint16_t width; uint16_t height; int64_t captured, capture_ms; };
 QueueHandle_t queue = nullptr;
 void worker(void *)
 {
@@ -35,8 +36,7 @@ void worker(void *)
         if (!xQueueReceive(queue, &frame, portMAX_DELAY)) continue;
         const int64_t start = esp_timer_get_time();
         bool decoded = fmt2rgb888(frame.jpeg, frame.len, PIXFORMAT_JPEG, rgb);
-        free(frame.jpeg);
-        if (!decoded) { ESP_LOGW("face_ai", "JPEG decode failed"); continue; }
+        if (!decoded) { free(frame.jpeg); ESP_LOGW("face_ai", "JPEG decode failed"); continue; }
         dl::image::img_t img = {.data = rgb, .width = frame.width, .height = frame.height,
                                .pix_type = dl::image::DL_IMAGE_PIX_TYPE_RGB888};
         auto &faces = detector.run(img);
@@ -59,7 +59,9 @@ void worker(void *)
             if (!std::isfinite(norm2) || norm2 < 0.9f || norm2 > 1.1f) feat = nullptr;
         }
         if (quality.accepted && !feat) { quality.accepted=false; quality.status="embedding_failed"; }
-        hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0, faces.empty());
+        if (!feat) { free(frame.jpeg); frame.jpeg=nullptr; frame.len=0; }
+        hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0,
+                                  faces.empty(),frame.jpeg,frame.len,frame.captured,frame.capture_ms);
         // Keep the JSON record atomic relative to camera JPEG records.
         flockfile(stdout);
         printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d,\"embedding\":[",
@@ -102,8 +104,12 @@ extern "C" void face_embedding_submit(const camera_fb_t *fb)
     if (!queue || now - last < 1000000 || fb->width != 320 || fb->height != 240 ||
         fb->format != PIXFORMAT_JPEG || uxQueueMessagesWaiting(queue)) return;
     last = now;
+    int64_t captured=int64_t(fb->timestamp.tv_sec)*1000000+fb->timestamp.tv_usec;
+    if (captured<=0 || captured>now || now-captured>3000000) return;
+    timeval wall={}; gettimeofday(&wall,nullptr);
+    int64_t capture_ms=wall.tv_sec>1700000000 ? int64_t(wall.tv_sec)*1000+wall.tv_usec/1000-(now-captured)/1000:0;
     Frame frame{static_cast<uint8_t *>(heap_caps_malloc(fb->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
-                fb->len, (uint16_t)fb->width, (uint16_t)fb->height};
+                fb->len, (uint16_t)fb->width, (uint16_t)fb->height,captured,capture_ms};
     if (!frame.jpeg) return;
     memcpy(frame.jpeg, fb->buf, fb->len);
     if (xQueueSend(queue, &frame, 0) != pdTRUE) free(frame.jpeg);

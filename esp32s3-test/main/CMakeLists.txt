@@ -1,10 +1,11 @@
 set(HYBRID_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/hybrid_generated")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${PROJECT_DIR}/faces.json" "${PROJECT_DIR}/edge_config.json"
+    "${PROJECT_DIR}/gallery_snapshot.bin" "${PROJECT_DIR}/edge_config.json"
     "${PROJECT_DIR}/tools/prepare_hybrid.py" "${PROJECT_DIR}/face_quality.json"
     "${PROJECT_DIR}/../host/gallery/database.py" "${PROJECT_DIR}/../host/gallery/snapshot.py")
 execute_process(COMMAND "${PYTHON}" "${PROJECT_DIR}/tools/prepare_hybrid.py"
-    --database "${PROJECT_DIR}/faces.json" --config "${PROJECT_DIR}/edge_config.json" --quality "${PROJECT_DIR}/face_quality.json" --output "${HYBRID_GENERATED}"
+    --database "${PROJECT_DIR}/faces.json" --snapshot "${PROJECT_DIR}/gallery_snapshot.bin"
+    --config "${PROJECT_DIR}/edge_config.json" --quality "${PROJECT_DIR}/face_quality.json" --output "${HYBRID_GENERATED}"
     RESULT_VARIABLE HYBRID_RESULT)
 if(NOT HYBRID_RESULT EQUAL 0)
     message(FATAL_ERROR "Cannot prepare hybrid gallery/configuration")
