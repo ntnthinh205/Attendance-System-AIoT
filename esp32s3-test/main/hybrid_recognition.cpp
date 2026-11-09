@@ -134,7 +134,9 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if (!connected() || !EDGE_SERVER_URL[0] || !EDGE_API_TOKEN[0]) return false;
     std::string url=std::string(EDGE_SERVER_URL)+path;
     esp_http_client_config_t config={}; config.url=url.c_str(); config.timeout_ms=1500;
-    config.crt_bundle_attach=esp_crt_bundle_attach; config.disable_auto_redirect=true;
+    if(EDGE_SERVER_CA_PEM[0]) config.cert_pem=EDGE_SERVER_CA_PEM;
+    else config.crt_bundle_attach=esp_crt_bundle_attach;
+    config.disable_auto_redirect=true;
     auto client=esp_http_client_init(&config);
     if (!client) { error="memory"; return false; }
     std::string authorization=std::string("Bearer ")+EDGE_API_TOKEN;

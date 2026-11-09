@@ -1,7 +1,9 @@
 {
   "wifi_ssid": "",
   "wifi_password": "",
-  "server_url": "http://YOUR_COMPUTER_LAN_IP:8766",
+  "server_url": "https://YOUR_STABLE_SERVER_NAME_OR_IP:8766",
+  "server_ca_path": "../var/tls/ca.crt",
+  "allow_http_development": false,
   "api_token": "replace-with-a-random-token",
   "threshold": 0.5,
   "match_margin": 0.05

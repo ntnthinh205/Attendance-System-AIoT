@@ -38,3 +38,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
+HTTPS_ENABLED = os.environ.get('DJANGO_HTTPS') == '1'
+SESSION_COOKIE_SECURE = HTTPS_ENABLED
+CSRF_COOKIE_SECURE = HTTPS_ENABLED
+SECURE_SSL_REDIRECT = HTTPS_ENABLED
+# Direct TLS terminates in the server; never trust client-supplied proxy headers.
+SECURE_CONTENT_TYPE_NOSNIFF = True

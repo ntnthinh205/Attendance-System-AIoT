@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import struct
+import ssl
+from urllib.parse import urlsplit
 from host.gallery.snapshot import validate_canonical_snapshot
 
 p = argparse.ArgumentParser()
@@ -33,6 +35,26 @@ for key, default in keys.items():
     if not isinstance(value, str) or '\0' in value or '\n' in value or '\r' in value:
         raise ValueError(f'Invalid {key}')
     lines.append(f'static constexpr const char *EDGE_{key.upper()} = {json.dumps(value)};')
+server = urlsplit(config.get('server_url', ''))
+if server.scheme not in ('https', 'http') or not server.hostname or server.username or server.password or server.query or server.fragment or server.path not in ('', '/'):
+    raise ValueError('server_url must be an HTTPS origin without credentials, path, query or fragment')
+if config['server_url'].endswith('/'):
+    raise ValueError('server_url must not end with a slash')
+if server.scheme == 'http' and config.get('allow_http_development') is not True:
+    raise ValueError('HTTPS is required; HTTP requires explicit allow_http_development=true and is not acceptance evidence')
+certificate = ''
+ca_path = config.get('server_ca_path', '')
+if not isinstance(ca_path, str) or any(c in ca_path for c in ('\0', '\n', '\r')):
+    raise ValueError('Invalid server_ca_path')
+if ca_path:
+    path = Path(ca_path)
+    if not path.is_absolute():
+        path = Path(a.config).resolve().parent / path
+    certificate = path.read_text(encoding='ascii')
+    if len(certificate) > 16384 or 'PRIVATE KEY' in certificate:
+        raise ValueError('server_ca_path must contain only bounded public CA certificates')
+    ssl.create_default_context(cadata=certificate)
+lines.append(f'static constexpr const char *EDGE_SERVER_CA_PEM = {json.dumps(certificate)};')
 if len(config.get('wifi_ssid', '').encode()) > 32 or len(config.get('wifi_password', '').encode()) > 63:
     raise ValueError('Wi-Fi SSID/password too long')
 (output/'edge_settings.h').write_text('\n'.join(lines)+'\n')

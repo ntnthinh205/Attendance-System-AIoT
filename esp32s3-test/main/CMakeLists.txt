@@ -3,6 +3,14 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PROJECT_DIR}/gallery_snapshot.bin" "${PROJECT_DIR}/edge_config.json"
     "${PROJECT_DIR}/tools/prepare_hybrid.py" "${PROJECT_DIR}/face_quality.json"
     "${PROJECT_DIR}/../host/gallery/database.py" "${PROJECT_DIR}/../host/gallery/snapshot.py")
+file(READ "${PROJECT_DIR}/edge_config.json" EDGE_CONFIG_JSON)
+string(JSON EDGE_CA_PATH ERROR_VARIABLE EDGE_CA_ERROR GET "${EDGE_CONFIG_JSON}" server_ca_path)
+if(NOT EDGE_CA_ERROR AND NOT EDGE_CA_PATH STREQUAL "")
+    if(NOT IS_ABSOLUTE "${EDGE_CA_PATH}")
+        set(EDGE_CA_PATH "${PROJECT_DIR}/${EDGE_CA_PATH}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EDGE_CA_PATH}")
+endif()
 execute_process(COMMAND "${PYTHON}" "${PROJECT_DIR}/tools/prepare_hybrid.py"
     --database "${PROJECT_DIR}/faces.json" --snapshot "${PROJECT_DIR}/gallery_snapshot.bin"
     --config "${PROJECT_DIR}/edge_config.json" --quality "${PROJECT_DIR}/face_quality.json" --output "${HYBRID_GENERATED}"

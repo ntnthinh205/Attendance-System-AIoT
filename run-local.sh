@@ -14,7 +14,7 @@ service=${1:-}
 if [[ $# -gt 0 ]]; then shift; fi
 case "$service" in
     api) exec .venv/bin/python -m host.api "$@" ;;
-    web) exec .venv/bin/python web/manage.py runserver 127.0.0.1:8000 "$@" ;;
+    web) exec .venv/bin/python -m host.web "$@" ;;
     viewer) exec .venv/bin/python -m host.viewer "$@" ;;
     manage) exec .venv/bin/python web/manage.py "$@" ;;
     retention) exec .venv/bin/python web/manage.py expire_images --watch "$@" ;;

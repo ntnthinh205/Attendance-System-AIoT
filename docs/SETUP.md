@@ -3,6 +3,10 @@
 All commands below start at the repository root. The same commands apply after
 the refactor; old Python script entry points also remain supported.
 
+The canonical V3 pipeline is currently implemented in source and awaiting complete
+build/test/live verification. Follow [PIPELINE_PROGRESS.md](PIPELINE_PROGRESS.md)
+for evidence; an old running process or earlier build does not run these changes.
+
 ## 1. Existing setup or first setup?
 
 If this laptop already has `.env`, `.venv/`, `esp32s3-test/edge_config.json`,
@@ -35,7 +39,11 @@ POSTGRES_PASSWORD=YOUR_DATABASE_PASSWORD
 POSTGRES_PORT=55432
 DATABASE_URL=postgresql://attendance:YOUR_DATABASE_PASSWORD@127.0.0.1:55432/attendance
 DJANGO_SECRET_KEY=YOUR_RANDOM_DJANGO_SECRET
-DJANGO_DEBUG=1
+DJANGO_DEBUG=0
+EDGE_DEVICE_ID=YOUR_BOARD_WIFI_MAC_WITHOUT_COLONS
+TLS_CERT_FILE=var/tls/server.crt
+TLS_KEY_FILE=var/tls/server.key
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,YOUR_STABLE_LAN_IP
 ```
 
 Generate a secret for a **new** environment with:
@@ -52,6 +60,9 @@ If you change the published port, update both `POSTGRES_PORT` and `DATABASE_URL`
 `run-local.sh` loads `.env` automatically. Django reads `DATABASE_URL` and
 `DJANGO_SECRET_KEY`; FastAPI uses the same `DATABASE_URL`. Docker publishes its
 PostgreSQL port on loopback and stores records in a named persistent volume.
+Configure certificates and client trust using [HTTPS.md](HTTPS.md) before normal
+API/Web launch. The launcher requires a matching TLS certificate/key; it does not
+silently fall back to HTTP.
 
 ## 3. Device/API configuration
 
@@ -62,7 +73,9 @@ On first setup only, copy `esp32s3-test/edge_config.example.json` to
 {
   "wifi_ssid": "YOUR_2.4_GHZ_WIFI",
   "wifi_password": "YOUR_WIFI_PASSWORD",
-  "server_url": "http://YOUR_COMPUTER_LAN_IP:8766",
+  "server_url": "https://YOUR_STABLE_LAN_IP:8766",
+  "server_ca_path": "../var/tls/ca.crt",
+  "allow_http_development": false,
   "api_token": "YOUR_SHARED_DEVICE_API_TOKEN",
   "threshold": 0.5,
   "match_margin": 0.05
@@ -86,13 +99,13 @@ private JSON is the single source for the URL embedded by the firmware generator
 To keep that URL stable across reconnects, reserve the computer's LAN address in
 the router's DHCP configuration, or update/rebuild/reflash after an address change.
 
-The HTTP example is for the current LAN development setup. SRS acceptance and
-deployment require certificate-verified HTTPS for device/server/web. Do not
+SRS acceptance and deployment require certificate-verified HTTPS for device/server/web. Do not
 disable certificate verification. Keep the local control/viewer off the Internet.
 
 Do not create fake identity records or overwrite `faces.json`. Existing registered
-templates are read from this file. Enrollment is unavailable until the required
-face-authenticated local Manager Mode is implemented.
+templates are imported from this file once. New employee management uses only the
+ESP32's face-authenticated local Manager page and commits to PostgreSQL. The USB
+viewer has no enrollment endpoint and does not read a local roster.
 
 ## 4. Start the database and apply schema changes
 
@@ -102,14 +115,22 @@ docker compose --env-file .env up -d --wait postgres
 ./run-local.sh manage check
 ```
 
-Keep an existing account. If this is a new database with no manager login:
+Back up an existing PostgreSQL database before applying new migrations. These
+migrations are additive; never reset the database or delete its Docker volume.
+Import the existing gallery once, then explicitly link the initial Manager:
 
 ```bash
-./run-local.sh manage createsuperuser
+./run-local.sh manage import_face_gallery
+./run-local.sh manage bootstrap_manager --employee-id ENROLLED_EMPLOYEE_ID --username EXISTING_USERNAME
+./run-local.sh manage export_gallery
 ```
 
-The current live site requires an active Django staff/superuser account. This is
-an integration guard, not the complete Employee/Manager role implementation.
+The bootstrap requires a named existing active account and an explicitly selected
+enrolled person. It preserves passwords and account flags and refuses a second
+initial Manager. Do not infer the mapping from a staff flag or choose the first
+face automatically. A new dedicated account must be provisioned explicitly before
+linking. Live web login requires an active linked Employee; Manager authority
+comes from that Employee's domain role. Demo credentials do not work here.
 
 ## 5. Start each program in its own terminal
 
@@ -135,6 +156,12 @@ Terminal 3 — USB viewer, when a board is physically connected:
 ./run-local.sh viewer --port /dev/ttyACM0
 ```
 
+Terminal 4 — image deadline worker (keep running while images are stored):
+
+```bash
+./run-local.sh retention
+```
+
 Use the actual serial port. If Ubuntu denies access, grant your account access to
 that **specific device**, then let the viewer reconnect:
 
@@ -147,16 +174,22 @@ program should own the USB port; stop the viewer before flashing or monitoring.
 
 | Open | Purpose |
 |---|---|
-| http://127.0.0.1:8000/login/ | Log in with your real Django account |
-| http://127.0.0.1:8000/manager/detections/ | Committed recognized/Unknown event history |
-| http://127.0.0.1:8000/manager/attendance/ | Daily observations, status labels and CSV |
-| http://127.0.0.1:8766/health | API process health; not proof of board connectivity |
-| http://127.0.0.1:8766/docs | Device API documentation; Authorize with the private API token |
+| https://127.0.0.1:8000/login/ | Log in with your real linked account |
+| https://127.0.0.1:8000/manager/detections/ | Manager-only recognized/Unknown history and private images |
+| https://127.0.0.1:8000/manager/attendance/ | Manager attendance, edits/audit, correction decisions and CSV |
+| https://127.0.0.1:8000/me/attendance/ | Own attendance and correction requests |
+| https://127.0.0.1:8766/health | API process health; not proof of board connectivity |
+| https://127.0.0.1:8766/docs | Device API documentation; Authorize with the private API token |
 | http://127.0.0.1:8765/ | Read-only camera/quality/board-result viewer |
+| http://ESP32_LAN_IP/ | Local Manager face authentication, employee management and gallery synchronization |
 
 `./run-local.sh api` uses `python -m host.api`. `viewer` uses
 `python -m host.viewer`. The launcher loads environment settings first, so prefer
 it over direct Python commands when running real services.
+`web` launches the existing Django ASGI application through Uvicorn with TLS and
+application static assets. Trust the development CA in the browser first, without
+clicking through certificate errors. Website remains loopback unless you explicitly
+pass `--host 0.0.0.0` and configure the certificate/allowed hosts for LAN access.
 
 ## 6. Build the retained S3 development firmware
 
@@ -183,6 +216,9 @@ IDF environments, explicitly set `IDF_PYTHON_ENV_PATH` to the intended one.
 The build invokes `esp32s3-test/tools/prepare_hybrid.py`, which imports
 `host/gallery/` to generate the embedded gallery and private settings under the
 build directory. Configuration/private face files remain at their original paths.
+The initial gallery now comes from `gallery_snapshot.bin`, exported from canonical
+PostgreSQL after provisioning. The build refuses missing, corrupt or incompatible
+snapshots; it does not silently substitute a face JSON file.
 
 For the **existing S3 board with this project's partition layout**, stop the viewer
 and update the application only:
@@ -195,8 +231,10 @@ and update the application only:
 Do not erase flash, alter the partition map or discard pending events. Application
 flashing assumes the compatible layout is already present. This firmware is not
 a classic ESP32-CAM image, and its S3 build is not baseline hardware acceptance.
-The current folder refactor changes no wire format and requires no firmware
-reflash by itself.
+The canonical pipeline changes the snapshot/upload contracts, so an old running
+application must be updated to use V3. Legacy NVS event records are preserved and
+drained through their old endpoint; they are never converted into invented JPEG
+records or given fabricated capture times.
 
 ## 7. Verify the complete path
 
@@ -206,14 +244,24 @@ reflash by itself.
    no laptop/server recognition fallback exists.
 4. `clock_unready` means the board must synchronize its calendar clock before a
    new event can be saved. A local match alone is not a saved attendance event.
-5. A saved event enters the device queue. When connectivity works, the queue
-   drains after server ACKs. Refresh detection history to verify the committed ID.
+5. A saved JPEG/metadata event enters the bounded PSRAM queue. When connectivity
+   works, the queue drains only after committed server ACKs. Refresh detection
+   history as Manager to verify the same ID and its private image. A failed/full
+   queue is reported honestly and does not overwrite older pending records.
 6. Recognized events with valid capture time contribute to daily min/max. Unknown
    and legacy unsynced events stay in history and do not generate attendance.
 
-Recognition uses the ESP32's gallery; the API's `faces.json` may contain newer
-data until the board applies a snapshot. USB camera preview can work even if the
+Recognition uses the ESP32's verified canonical gallery. A Manager change can be
+committed on the server while the device still reports gallery application pending;
+use the local page's retry synchronization action. USB preview can work even if the
 device API address, Wi-Fi or token is wrong.
+
+On the ESP32 local page, authenticate the selected Manager at the camera, then
+refresh the roster. Add/update requires a fresh employee face capture. Delete
+requires confirmation and a new Manager face authentication for that exact
+employee/version. Attendance pauses throughout these modes, and 180 seconds of
+idle time or an explicit exit returns to attendance. Polling does not extend the
+session. Details: [LOCAL_MANAGER_PROTOCOL.md](LOCAL_MANAGER_PROTOCOL.md).
 
 ## 8. Tests and demo mode
 
@@ -254,8 +302,10 @@ you intend to delete the database data.
 | Viewer opens but no frames | Actual port, USB permission, cable, another serial owner |
 | Frames work but no uploaded events | Embedded server IP/token, Wi-Fi, clock readiness, pending queue |
 | Website empty | Same database? Capture-date filter? API committed the event? Unknown/unsynced? |
-| Gallery unavailable | Face file validity and compatible MBF512V2 data; never delete samples to hide an error |
-| Login fails | Real Django staff account for live mode; demo credentials only in preview |
+| Gallery unavailable | Canonical Employee/template rows, exported V3 snapshot, integrity and policy; never delete samples to hide an error |
+| Login fails | Active account linked to an active Employee; correct domain role; demo credentials only in preview |
+| TLS fails | CA trust, certificate validity/SAN, stable server IP, real device clock; never bypass verification |
 | IDF environment missing | Install tools or select the existing matching `IDF_PYTHON_ENV_PATH` |
 
-Current functionality and missing Musts are listed in `web/docs/SRS_REVIEW.md`.
+The original SRS review is in `web/docs/SRS_REVIEW.md`; current implementation and
+verification status is tracked in `docs/PIPELINE_PROGRESS.md`.
