@@ -21,7 +21,9 @@ from host.gallery.snapshot import gallery
 from host.paths import PRIVATE_MEDIA_ROOT
 from .detections import store_detection
 from .gallery import publish_gallery
-from .schemas import AttendanceEvent, DetectionMetadata, EventAck
+from . import manager
+from .schemas import (AttendanceEvent, DetectionMetadata, EventAck, EmployeeChange,
+                      ManagerAuthentication, ManagerChallenge, ManagerRequest)
 from .storage import check_storage, store_event
 
 
@@ -103,6 +105,26 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
         return {'status':'ok', 'service':'esp32-hybrid', 'framework':'FastAPI', 'storage':'postgresql'}
 
     secure=[Depends(authorize)]
+
+    @app.post('/v2/manager/challenge', dependencies=secure, tags=['Local Manager'])
+    def manager_challenge(data: ManagerChallenge):
+        return manager.challenge(data, database_url, device_id)
+
+    @app.post('/v2/manager/authenticate', dependencies=secure, tags=['Local Manager'])
+    def manager_authenticate(data: ManagerAuthentication):
+        return manager.authenticate(data, database_url, device_id)
+
+    @app.post('/v2/manager/employees', dependencies=secure, tags=['Local Manager'])
+    def manager_employees(data: ManagerRequest):
+        return manager.employees(data, database_url, device_id)
+
+    @app.post('/v2/manager/change', dependencies=secure, tags=['Local Manager'])
+    def manager_change(data: EmployeeChange):
+        return manager.change_employee(data, database_url, device_id, token_digest, threshold, margin)
+
+    @app.post('/v2/manager/logout', dependencies=secure, tags=['Local Manager'])
+    def manager_logout(data: ManagerRequest):
+        return manager.logout(data, database_url, device_id)
 
     @app.get('/v1/time', dependencies=secure, tags=['Service'])
     def device_time():

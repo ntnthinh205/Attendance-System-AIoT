@@ -63,6 +63,28 @@ class GallerySnapshot(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class DeviceManagerSession(models.Model):
+    device_id = models.CharField(max_length=63, primary_key=True)
+    manager = models.ForeignKey(Employee, null=True, on_delete=models.PROTECT)
+    token_hash = models.CharField(max_length=64, blank=True)
+    expires_at = models.DateTimeField()
+    challenge_hash = models.CharField(max_length=64, blank=True)
+    challenge_expires_at = models.DateTimeField()
+    purpose = models.CharField(max_length=6, blank=True)
+    target_id = models.CharField(max_length=63, blank=True)
+    target_version = models.PositiveIntegerField(default=0)
+    delete_proof_hash = models.CharField(max_length=64, blank=True)
+
+
+class ManagerOperation(models.Model):
+    operation_id = models.CharField(max_length=96, primary_key=True)
+    device_id = models.CharField(max_length=63)
+    manager = models.ForeignKey(Employee, on_delete=models.PROTECT)
+    content_hash = models.CharField(max_length=64)
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class Event(models.Model):
     event_id = models.CharField(max_length=128, primary_key=True)
     device_id = models.CharField(max_length=128)

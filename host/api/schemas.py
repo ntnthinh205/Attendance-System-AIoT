@@ -44,3 +44,84 @@ class DetectionMetadata(BaseModel):
         if self.detected_at > datetime.now(timezone.utc):
             raise ValueError('Capture time cannot be in the future')
         return self
+
+
+EdgeID = Annotated[str, Field(min_length=1, max_length=63, pattern=r'^[A-Za-z0-9_-]+$')]
+Secret = Annotated[str, Field(min_length=32, max_length=128, pattern=r'^[A-Za-z0-9_-]+$')]
+
+
+class ManagerRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    device_id: EdgeID
+    session_token: Secret
+
+
+class ManagerChallenge(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    device_id: EdgeID
+    purpose: Literal['login', 'delete']
+    session_token: Secret | None = None
+    target_id: EdgeID | None = None
+    target_version: Annotated[int, Field(ge=1, le=0xffffffff)] | None = None
+
+    @model_validator(mode='after')
+    def deletion_target(self):
+        if self.purpose == 'delete' and any(value is None for value in
+                (self.session_token, self.target_id, self.target_version)):
+            raise ValueError('Delete requires an active session and versioned target')
+        if self.purpose == 'login' and any(value is not None for value in
+                (self.session_token, self.target_id, self.target_version)):
+            raise ValueError('Login cannot include a session or deletion target')
+        return self
+
+
+class ManagerAuthentication(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    device_id: EdgeID
+    challenge: Secret
+    employee_id: EdgeID
+    employee_version: Annotated[int, Field(ge=1, le=0xffffffff)]
+    template_version: Annotated[int, Field(ge=1, le=0xffffffff)]
+    gallery_revision: Annotated[str, Field(pattern=r'^[a-f0-9]{64}$')]
+    session_token: Secret | None = None
+
+
+class EmployeeChange(ManagerRequest):
+    operation_id: Annotated[str, Field(min_length=1, max_length=96, pattern=r'^[A-Za-z0-9_-]+$')]
+    action: Literal['create', 'update', 'delete']
+    employee_id: EdgeID
+    expected_version: Annotated[int, Field(ge=0, le=0xfffffffe)]
+    name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+    role: Literal['employee', 'manager'] | None = None
+    model: Literal['MBF_S8_V1'] | None = None
+    embedding: Annotated[list[FiniteFloat], Field(min_length=512, max_length=512)] | None = None
+    username: Annotated[str, Field(min_length=1, max_length=150, pattern=r'^[A-Za-z0-9@.+_-]+$')] | None = None
+    password: Annotated[str, Field(min_length=10, max_length=128)] | None = None
+    confirmed: bool = False
+    delete_proof: Secret | None = None
+
+    @model_validator(mode='after')
+    def operation_fields(self):
+        if self.action == 'delete':
+            if not self.confirmed or self.delete_proof is None or self.expected_version == 0:
+                raise ValueError('Delete requires confirmation, a version and fresh face reauthentication')
+            if any(value is not None for value in (self.name, self.role, self.model, self.embedding,
+                                                   self.username, self.password)):
+                raise ValueError('Delete cannot change employee fields')
+        else:
+            if any(value is None for value in (self.name, self.role, self.model, self.embedding)):
+                raise ValueError('Create/update requires name, role and a newly captured face template')
+            if self.name != self.name.strip() or any(ord(c) < 32 or ord(c) == 127 for c in self.name):
+                raise ValueError('Name contains whitespace or control characters')
+            if not .9 <= sum(value * value for value in self.embedding) <= 1.1:
+                raise ValueError('Face template must be normalized')
+            if self.confirmed or self.delete_proof is not None:
+                raise ValueError('Deletion proof is only valid for delete')
+            if self.action == 'create':
+                if self.expected_version != 0 or self.username is None or self.password is None:
+                    raise ValueError('Create requires a new account and expected version zero')
+                if self.password.isdigit() or self.username.casefold() in self.password.casefold():
+                    raise ValueError('Choose a password unrelated to the username, containing non-digits')
+            elif self.expected_version == 0 or self.username is not None or self.password is not None:
+                raise ValueError('Update requires an existing version; account passwords change through the personal page')
+        return self
