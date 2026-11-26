@@ -19,6 +19,10 @@
   password change, rejected the wrong current password, kept the current
   session and invalidated the prior session. PostgreSQL stored a salted hash.
   The deployed browser-to-server TLS path remains a separate check.
+- AT06/AT07. The ESP32-S3 build includes monotonic commit-ACK timing and
+  backlog count at event creation. The native queue check covers both fields
+  across rejection and wraparound. Timing and backlog limits still require
+  the classic board under the documented network and workload conditions.
 
 Host/native (24), Django attendance (34), preview (16) and the loopback
 Chromium device checks passed. These runs use synthetic data. No ESP32 serial

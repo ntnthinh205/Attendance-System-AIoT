@@ -34,6 +34,15 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
 
 ## 3. Implement the classic ESP32-CAM target
 
+The current ESP-WHO branch excludes classic ESP32. The first port candidate
+is the official [ESP-WHO v1.1 branch](https://github.com/espressif/esp-who/tree/205da6d3193989794a68c49f0b7dcf524bff5a74)
+with its pinned [ESP-DL revision](https://github.com/espressif/esp-dl/tree/78a81eb0a20c19ff2ad982850082784eba7594e1).
+That ESP-DL tree contains classic-target detector and MobileFaceNet libraries
+under `lib/esp32/`. The ESP-WHO branch describes an ESP32-based ESP-EYE board
+and ESP-IDF v5.0. Start with a clean classic-target link and verify the actual
+ESP32-CAM pin map, sensor and partition capacity. Determine the extractor's
+model identity and feature format before enabling its gallery.
+
 - Identify the actual classic ESP32-CAM module, sensor, Flash, PSRAM and pin
   map. Record the tested toolchain, component/model licenses and versions,
   and app partition capacity. Keep the existing S3 development target intact.
@@ -41,6 +50,9 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
   Integrate the quality gate, on-device matching and compatible versioned
   gallery format. Reject incomplete or incompatible snapshots. Keep network
   work asynchronous and use measured memory and timing for model selection.
+- Where the candidate produces a different embedding model or shape, assign
+  it an explicit model identity and enroll a compatible gallery. Keep existing
+  S3 templates archived and test the rejection of cross-model snapshots.
 - Confirm camera, JPEG, PSRAM buffer ownership, local Manager Mode, verified
   HTTPS and gallery/model compatibility on the classic device. Verify that the
   exact application image fits the board’s app partition before a device write.
