@@ -240,6 +240,41 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(expired.image_expires_at,old+timedelta(days=30))
         self.assertEqual(expired.image_key,'')
 
+    @override_settings(SESSION_COOKIE_SECURE=True, CSRF_COOKIE_SECURE=True)
+    def test_password_change_verifies_current_password_and_keeps_only_current_session(self):
+        old_password = 'Synthetic-before-change-897123!'
+        new_password = 'Synthetic-after-change-571293!'
+        user = self.worker.user
+        user.set_password(old_password)
+        user.save(update_fields=['password'])
+
+        employee = Client(enforce_csrf_checks=True)
+        employee.get('/login/', secure=True)
+        response = employee.post('/login/', {
+            'username': user.username, 'password': old_password,
+            'csrfmiddlewaretoken': employee.cookies['csrftoken'].value,
+        }, secure=True, HTTP_ORIGIN='https://testserver')
+        self.assertEqual(response.status_code, 302)
+        prior_session = Client()
+        prior_session.force_login(user)
+
+        path = '/password/change/'
+        employee.get(path, secure=True)
+        form = {'old_password': old_password, 'new_password1': new_password, 'new_password2': new_password,
+                'csrfmiddlewaretoken': employee.cookies['csrftoken'].value}
+        self.assertEqual(employee.post(path, dict(form, old_password='incorrect'),
+                                      secure=True, HTTP_ORIGIN='https://testserver').status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(old_password))
+        response = employee.post(path, form, secure=True, HTTP_ORIGIN='https://testserver')
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(employee.get('/me/attendance/', secure=True).status_code, 200)
+        self.assertEqual(prior_session.get('/me/attendance/', secure=True).status_code, 302)
+        user.refresh_from_db()
+        self.assertNotEqual(user.password, new_password)
+        self.assertTrue(user.check_password(new_password))
+        self.assertFalse(user.check_password(old_password))
+
     def test_correction_approval_rejection_and_audit_rollback_are_atomic(self):
         self.assertEqual(self.send().status_code,201)
         record=Attendance.objects.get()

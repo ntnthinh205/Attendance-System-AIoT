@@ -15,10 +15,16 @@
   values, Manager, timestamp, source and reason. Rejections and injected audit
   failures preserved attendance. Late uploads preserved effective values and
   the original detection rows.
+- AT11. Django's HTTPS request context exercised CSRF-protected login and
+  password change, rejected the wrong current password, kept the current
+  session and invalidated the prior session. PostgreSQL stored a salted hash.
+  The deployed browser-to-server TLS path remains a separate check.
 
-Host/native (24), Django attendance (33), preview (16) and the loopback
+Host/native (24), Django attendance (34), preview (16) and the loopback
 Chromium device checks passed. These runs use synthetic data. No ESP32 serial
 device was present for the hardware acceptance runs.
+
+## Earlier S3 deployment evidence
 
 Recorded 10 November 2026 (Asia/Ho_Chi_Minh). Baseline: SRS v1.2 in
 `web/Report.pdf` and `AGENTS.md`. This records measured checks, not a waiver of
