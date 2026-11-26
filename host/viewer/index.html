@@ -93,7 +93,8 @@ function update(s) {
   const face = s.face;
   const recognition = s.recognition;
   const device = s.device;
-  const paused = device?.mode && !['attendance','unavailable'].includes(device.mode);
+  const paused = (!stale && recognition?.event_status === 'manager_mode_paused') ||
+    (device?.mode && !['attendance','unavailable'].includes(device.mode));
   const eligible = !stale && !paused && face?.quality?.accepted && recognition?.source === 'edge';
   const matched = eligible && recognition.status === 'matched';
   const unknown = eligible && recognition.status === 'unknown';
@@ -131,6 +132,9 @@ function update(s) {
   } else if (device?.wifi === false) {
     sync = pending > 0 ? `Mất mạng · ${pending} lượt chờ` : 'Mất kết nối mạng.';
     tone = 'warning';
+  } else if (['auth', 'data', 'id_conflict'].includes(device?.last_sync_error)) {
+    sync = 'Máy chủ từ chối đồng bộ. Bản ghi vẫn được giữ trên thiết bị.';
+    tone = 'error';
   } else if (device?.last_sync_error && device.last_sync_error !== 'none') {
     sync = 'Chưa đồng bộ được. Thiết bị sẽ gửi lại.';
     tone = 'warning';

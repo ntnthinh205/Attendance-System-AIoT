@@ -1,5 +1,25 @@
 # Current verification record
 
+## Acceptance software checks
+
+- AT01/AT07/AT10/AT14, F02 and N20. The USB viewer retains a save or
+  failure outcome between same-identity serial frames and clears it on
+  identity change. Synthetic serial and Chromium checks also cover invalid
+  or stale input, immediate attendance pause, exact ACK and server rejection.
+- AT08. Isolated PostgreSQL and private image storage exercised 100 identical
+  retries after a committed response was discarded by the test. One original
+  event, JPEG and attendance count remained. Conflicting JPEG contents and
+  invalid metadata never returned a successful ACK.
+- AT12. Isolated Django routes executed 20 Manager decisions/edit attempts
+  across five dates. Successful approvals and direct edits had before/after
+  values, Manager, timestamp, source and reason. Rejections and injected audit
+  failures preserved attendance. Late uploads preserved effective values and
+  the original detection rows.
+
+Host/native (24), Django attendance (33), preview (16) and the loopback
+Chromium device checks passed. These runs use synthetic data. No ESP32 serial
+device was present for the hardware acceptance runs.
+
 Recorded 10 November 2026 (Asia/Ho_Chi_Minh). Baseline: SRS v1.2 in
 `web/Report.pdf` and `AGENTS.md`. This records measured checks, not a waiver of
 missing acceptance gates. Synthetic inputs were used only in isolated tests.

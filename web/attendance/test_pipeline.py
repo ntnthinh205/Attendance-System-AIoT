@@ -134,6 +134,26 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(Event.objects.get().content_hash, original)
         self.assertEqual(Attendance.objects.get().detection_count, 1)
 
+    def test_lost_ack_and_one_hundred_retries_preserve_one_event_and_jpeg(self):
+        # Treat the first committed response as lost in transit.
+        self.assertEqual(self.send().status_code, 201)
+        for attempt in range(100):
+            with self.subTest(attempt=attempt):
+                result = self.send()
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json(), {'detection_id': 'test-detection', 'status': 'committed'})
+        original_image = BytesIO()
+        Image.new('RGB', (320, 240), (32, 64, 96)).save(original_image, 'JPEG')
+        self.assertEqual(self.send(image=original_image.getvalue()).status_code, 409)
+        invalid = self.send(self.metadata(detection_id='invalid', detected_at='invalid'))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertNotIn('detection_id', invalid.json())
+        event = Event.objects.get()
+        path = image_path(self.media, event.image_key)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+        self.assertEqual(path.read_bytes(), self.jpeg)
+        self.assertEqual(Attendance.objects.get().detection_count, 1)
+
     def test_out_of_order_utc_dates_and_late_events_preserve_corrections(self):
         first = datetime.combine(self.day, time(0,30), LOCAL_TZ)
         self.assertEqual(self.send(self.metadata(detected_at=self.end.isoformat())).status_code, 201)
@@ -260,6 +280,72 @@ class PipelineTests(TransactionTestCase):
         Employee.objects.filter(pk=self.manager.pk).update(role='employee')
         self.assertEqual(self.post_manager('employees',credentials).status_code,403)
         self.assertEqual(self.post_manager('challenge',{'device_id':'wrong-device','purpose':'login'}).status_code,403)
+
+    def test_twenty_manager_actions_keep_complete_audit_and_original_detections(self):
+        for offset in range(5):
+            with self.subTest(day=offset):
+                delta = timedelta(days=offset)
+                day, start, end = self.day + delta, self.start + delta, self.end + delta
+                event_id = f'audit-sample-{offset}'
+                self.assertEqual(self.send(self.metadata(detection_id=event_id, detected_at=start.isoformat())).status_code, 201)
+                event = Event.objects.values().get(pk=event_id)
+                attendance = Attendance.objects.get(work_date=day)
+                proposal = submit_correction(self.worker, day, start, end, 'Synthetic approved times')
+                approve = {'action': 'approve', 'expected_version': attendance.version}
+                path = f'/manager/corrections/{proposal.pk}/decision/'
+
+                with patch('attendance.services.AuditHistory.objects.create',
+                           side_effect=IntegrityError('synthetic audit failure')):
+                    with self.assertRaises(IntegrityError):
+                        self.client.post(path, approve)
+                proposal.refresh_from_db()
+                attendance.refresh_from_db()
+                self.assertEqual(proposal.status, Correction.Status.PENDING)
+                self.assertEqual(attendance.effective_out, start)
+                self.assertFalse(attendance.audit.exists())
+
+                self.assertEqual(self.client.post(path, approve).status_code, 303)
+                approval = attendance.audit.get()
+                self.assertEqual((approval.source, approval.correction_id),
+                                 ('correction_approval', proposal.pk))
+                self.assertEqual(datetime.fromisoformat(approval.old_value['effective_out']), start)
+                self.assertEqual(datetime.fromisoformat(approval.new_value['effective_out']), end)
+                self.assertEqual(approval.reason, proposal.reason)
+
+                attendance.refresh_from_db()
+                revised_end = end + timedelta(minutes=15)
+                edit_reason = 'Synthetic direct edit'
+                response = self.client.post(f'/manager/attendance/worker/{day.isoformat()}/edit/', {
+                    'effective_in': start.strftime('%H:%M:%S'), 'effective_out': revised_end.strftime('%H:%M:%S'),
+                    'expected_version': attendance.version, 'reason': edit_reason,
+                })
+                self.assertEqual(response.status_code, 303)
+                edit = attendance.audit.get(source='direct_edit')
+                self.assertEqual(datetime.fromisoformat(edit.old_value['effective_out']), end)
+                self.assertEqual(datetime.fromisoformat(edit.new_value['effective_out']), revised_end)
+                self.assertEqual(edit.reason, edit_reason)
+                for audit in (approval, edit):
+                    self.assertEqual(audit.manager_id, self.manager.pk)
+                    self.assertTrue(timezone.is_aware(audit.edited_at))
+
+                rejected = submit_correction(self.worker, day, start, end, 'Synthetic rejected times')
+                response = self.client.post(f'/manager/corrections/{rejected.pk}/decision/', {
+                    'action': 'reject', 'decision_reason': 'Insufficient evidence',
+                })
+                self.assertEqual(response.status_code, 303)
+                rejected.refresh_from_db()
+                self.assertEqual(rejected.status, Correction.Status.REJECTED)
+                attendance.refresh_from_db()
+                self.assertEqual(attendance.effective_out, revised_end)
+                self.assertEqual(attendance.audit.count(), 2)
+
+                self.assertEqual(self.send(self.metadata(detection_id=event_id + '-late',
+                    detected_at=(revised_end + timedelta(minutes=15)).isoformat())).status_code, 201)
+                attendance.refresh_from_db()
+                self.assertGreater(attendance.calculated_out, revised_end)
+                self.assertEqual(attendance.effective_out, revised_end)
+                self.assertEqual(Event.objects.values().get(pk=event_id), event)
+        self.assertEqual(AuditHistory.objects.count(), 10)
 
     def test_manager_create_update_duplicate_face_and_retry_transactions(self):
         credentials=self.login_manager()

@@ -1,5 +1,9 @@
 # SRS review and implementation boundaries
 
+This review records the original gaps. For current implementation and
+verification, see the [evidence ledger](../../docs/PIPELINE_PROGRESS.md) and
+[acceptance plan](../../docs/ACCEPTANCE_PLAN.md).
+
 Reviewed against `web/Report.pdf`, v1.2 Approved, 17 October 2026.
 Page references below are the **printed** pages (1–52). This document records
 implementation status; it does not amend the baseline or approve missing Musts.

@@ -187,6 +187,12 @@ def camera_workflow(browser):
     quality.update(accepted=False, status='multiple_faces')
     expect(page.locator('#quality')).to_have_text('Mỗi lần chỉ một người đứng trước camera.')
     capture(page, 'camera-05-nhieu-khuon-mat')
+    quality.update(accepted=True, status='accepted')
+    result.update(event_status='saved', event_id='review-3')
+    device.update(wifi=True, last_sync_error='id_conflict')
+    expect(page.locator('#device')).to_have_text('Máy chủ từ chối đồng bộ. Bản ghi vẫn được giữ trên thiết bị.')
+    result.update(event_status='manager_mode_paused', event_id='')
+    expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
     status['age'] = 3
     expect(page.locator('#device')).to_be_hidden()
     expect(page.locator('#connection')).to_be_visible()

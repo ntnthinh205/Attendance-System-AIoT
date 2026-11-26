@@ -54,7 +54,7 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
 | Test | Required evidence |
 |---|---|
 | AT01 | No face waits, multiple faces and poor images prompt retry, and an eligible face displays its result. One continuous 30 s presence yields one event. A two-second face-free interval rearms. Unknown remains history. |
-| AT02 | With 50 enrolled people, run at least 500 independent known trials and 100 Unknown trials under the report’s lighting and distance conditions. Record model hash, per-condition results, identity accuracy ≥90%, and max local response ≤3 s. |
+| AT02 | With 50 enrolled people, run ≥500 independent known trials, including ≥250 at 300–700 lux and ≥250 at 100–200 lux, at 0.5 ± 0.1 m. Run ≥100 Unknown trials with ≥10 people. Record model hash, per-condition results and identity accuracy ≥90%. Measure end-to-display latency over ≥100 valid trials and report median, P95 and max. Max must be ≤3 s. |
 | AT03 | Exercise real Add/Edit/Delete, duplicate ID/face rejection, failed recapture, compatible snapshot application and interruption between server commit and cache application. Confirm prior records and the old cache survive the relevant failure paths. |
 | AT04 | Exercise authorized and denied face login, delete reauthentication, zero detections during authentication/enrollment/Manager Mode, and exit or 180 s idle expiry. |
 | AT05 | With camera, 50 templates, a full JPEG queue and HTTPS active, record internal heap reserve ≥32 KiB, AI workspace ≤2,048 KiB, gallery ≤128 KiB, queue payload ≤650 KiB, app partition fit and stack/PSRAM measurements. Run eight hours without memory-related resets or OOM. |
@@ -66,7 +66,7 @@ participant identities and images privately under the applicable retention limit
 
 | Test | Required evidence |
 |---|---|
-| AT06 | Confirm genuine board-to-server-to-website delivery across networks. Under the report’s normal network conditions, capture ≥100 real detection IDs with corresponding JPEGs and commit ACK within 5 s for each. |
+| AT06 | Confirm genuine board-to-server-to-website delivery across networks. With uplink ≥1 Mbit/s, RTT ≤150 ms, RSSI ≥−65 dBm and no starting backlog, capture ≥100 real detection IDs with their JPEGs. Measure elapsed time on the Edge from creation to commit ACK. Each must be ≤5 s. |
 | AT07 | Interrupt uplink with LAN intact, queue 20 images while recognition continues, reject the next write visibly without overwriting, and drain all 20 exactly once within 120 s after stable recovery. |
 | AT08 | Retry one detection 100 times, simulate lost ACK, reject conflicting contents and invalid schema, and observe one event, one logical image and consistent attendance. |
 | AT09 | Check out-of-order and midnight data in UTC+07:00, boundary times, simultaneous late/early labels, one detection, absence and weekends. Checkout is estimated. |

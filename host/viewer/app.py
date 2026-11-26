@@ -73,7 +73,19 @@ def main():
                             except (ValueError, TypeError):
                                 continue
                             with lock:
-                                state.update(hybrid=True, match=result, match_received=time.monotonic())
+                                now = time.monotonic()
+                                previous = state['match']
+                                # A save outcome can arrive and be replaced between HTTP polls.
+                                if (result.get('source') == 'edge' and result['status'] in ('matched', 'unknown')
+                                        and result.get('event_status') == 'none' and previous
+                                        and previous.get('source') == 'edge'
+                                        and previous['status'] == result['status']
+                                        and previous.get('id') == result.get('id')
+                                        and previous.get('event_status') in ('saved', 'storage_error', 'clock_unready')
+                                        and now - state['match_received'] <= 3):
+                                    result['event_status'] = previous['event_status']
+                                    result['event_id'] = previous.get('event_id', '')
+                                state.update(hybrid=True, match=result, match_received=now)
                             continue
                         if line.startswith(b'@FACE:'):
                             try:

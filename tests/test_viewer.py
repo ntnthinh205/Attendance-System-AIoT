@@ -20,7 +20,8 @@ from unittest.mock import patch
 from host.viewer import app as camera_viewer
 class Device:
     in_waiting = 0
-    def __init__(self, *a, **kw): pass
+    def __init__(self, *a, **kw):
+        self.sent_outcome = False
     def read(self, count):
         time.sleep(.1)
         if Path(sys.argv[sys.argv.index('--database')+1]+'.unplug').exists():
@@ -30,7 +31,13 @@ class Device:
             face['quality'] = dict(accepted=False, status='too_far')
         output = b'@CAMERA:/9j/2Q==\\n@FACE:' + json.dumps(face).encode() + b'\\n'
         if Path(sys.argv[sys.argv.index('--database')+1]+'.hybrid').exists():
-            result = dict(status='matched', source='edge', name='Edge Person', id='edge-id', similarity=.9)
+            changed = Path(sys.argv[sys.argv.index('--database')+1]+'.changed').exists()
+            result = dict(status='matched', source='edge', name='Other Person' if changed else 'Edge Person',
+                          id='other-id' if changed else 'edge-id', similarity=.9, event_status='none', event_id='')
+            if not self.sent_outcome:
+                saved = dict(result, event_status='saved', event_id='edge-event')
+                output += b'@MATCH:'+json.dumps(saved).encode()+b'\\n'
+                self.sent_outcome = True
             output += b'@MATCH:'+json.dumps(result).encode()+b'\\n'
         return output
     def close(self): pass
@@ -114,6 +121,18 @@ class HttpTests(unittest.TestCase):
                     time.sleep(.05)
                 self.assertEqual(hybrid['recognition']['name'], 'Edge Person')
                 self.assertEqual(hybrid['recognition']['source'], 'edge')
+                self.assertEqual(hybrid['recognition']['event_status'], 'saved')
+                self.assertEqual(hybrid['recognition']['event_id'], 'edge-event')
+                Path(str(path)+'.changed').touch()
+                for _ in range(40):
+                    with urlopen(base+'/status') as response:
+                        changed = json.load(response)['recognition']
+                    if changed.get('id') == 'other-id':
+                        break
+                    time.sleep(.05)
+                self.assertEqual(changed.get('id'), 'other-id')
+                self.assertEqual(changed['event_status'], 'none')
+                self.assertEqual(changed['event_id'], '')
                 Path(str(path)+'.quality').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
