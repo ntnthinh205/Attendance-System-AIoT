@@ -87,7 +87,7 @@ class EspPostgresWebTests(TransactionTestCase):
             self.assertEqual(self.send(event).status_code, 200)
             self.assertEqual(self.send(dict(event, event_type='check_out' if event_type == 'check_in' else 'check_in')).status_code, 409)
             response = self.client.get('/manager/detections/', {'from': self.capture.date().isoformat(), 'to': self.capture.date().isoformat()})
-            self.assertContains(response, f'<td>{label}</td>')
+            self.assertContains(response, f'<p>{label} · Tại thiết bị</p>')
         self.assertEqual(Event.objects.count(), 2)
         self.assertEqual(self.send(dict(self.event, event_type='invalid')).status_code, 422)
         self.assertEqual(Event.objects.count(), 2)
@@ -96,7 +96,7 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertEqual(self.send(dict(self.event, timestamp=None, time_quality='unsynced')).status_code, 200)
         self.assertIsNone(Event.objects.get().detected_at)
         response = self.client.get('/manager/detections/')
-        self.assertContains(response, 'Chưa đồng bộ giờ')
+        self.assertContains(response, 'Chưa có giờ chụp')
         self.assertContains(response, self.event['event_id'])
         self.assertEqual(len(self.client.get('/manager/attendance/').context['page_obj']), 0)
 
@@ -159,7 +159,7 @@ class EspPostgresWebTests(TransactionTestCase):
         self.assertEqual(Event.objects.count(), 1)
         self.assertEqual(Event.objects.get().result, 'unknown')
         filters = {'from': self.capture.date().isoformat(), 'to': self.capture.date().isoformat()}
-        self.assertContains(self.client.get('/manager/detections/', filters), 'Unknown')
+        self.assertContains(self.client.get('/manager/detections/', filters), 'Không xác định')
         self.assertEqual(len(self.client.get('/manager/attendance/', filters).context['page_obj']), 0)
         for invalid in [dict(unknown, employee_id='a'), dict(unknown, result='recognized')]:
             self.assertEqual(self.send(invalid).status_code, 400)

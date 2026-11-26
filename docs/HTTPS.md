@@ -31,7 +31,7 @@ DJANGO_DEBUG=0
 DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,YOUR_STABLE_LAN_IP
 ```
 
-In private `esp32s3-test/edge_config.json`, preserve Wi-Fi credentials/token and
+In private `esp32s3-firmware/edge_config.json`, preserve Wi-Fi credentials/token and
 locked matching policy; update only the connection settings:
 
 ```json

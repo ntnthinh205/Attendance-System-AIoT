@@ -112,7 +112,7 @@ def logout(request):
 def password(request):
     form = PasswordForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        messages.info(request, "Biểu mẫu hợp lệ. Bản xem thử không thay đổi mật khẩu; chức năng này cần backend xác thực thật.")
+        messages.info(request, "Biểu mẫu hợp lệ. Bản xem thử không thay đổi mật khẩu.")
     return page(request, "password.html", {"form": form, "section": "password", "title": "Đổi mật khẩu"})
 
 
@@ -141,7 +141,7 @@ def attendance(request):
     if not manager_view:
         return personal_calendar(request)
     if request.session["actor"] != "manager":
-        return page(request, "error.html", {"title": "Không có quyền truy cập", "error_message": "Chỉ Manager được xem điểm danh toàn công ty.", "error_code": "403"}, status=403)
+        return page(request, "error.html", {"title": "Không có quyền truy cập", "error_message": "Chỉ quản lý được xem điểm danh toàn công ty.", "error_code": "403"}, status=403)
     form, rows = date_range(request, manager_view)
     return page(request, "attendance.html", {"title": "Điểm danh nhân viên" if manager_view else "Điểm danh của tôi", "section": "attendance" if manager_view else "my_attendance",
         "filter_form": form, "page_obj": paginate(request, rows), "manager_view": manager_view,
@@ -241,7 +241,7 @@ def edit(request, employee_id, work_date):
 def corrections(request):
     manager_view = request.path.startswith("/manager/")
     if manager_view and request.session["actor"] != "manager":
-        return page(request, "error.html", {"title": "Không có quyền truy cập", "error_message": "Chỉ Manager được xử lý đề nghị.", "error_code": "403"}, status=403)
+        return page(request, "error.html", {"title": "Không có quyền truy cập", "error_message": "Chỉ quản lý được xử lý đề nghị.", "error_code": "403"}, status=403)
     selected = request.GET.get("status", "Pending" if manager_view else "")
     selected_employee = request.GET.get("employee_id", "") if manager_view else ""
     valid_filter = selected in ("", "Pending", "Approved", "Rejected") and (not selected_employee or employee(selected_employee))
@@ -274,7 +274,7 @@ def correction_new(request):
                 "proposed_in": data["proposed_in"].isoformat(), "proposed_out": data["proposed_out"].isoformat(), "reason": data["reason"],
                 "status": "Pending", "created_at": TODAY.isoformat(), "manager": "", "decision_reason": "", "approved_in": "", "approved_out": ""})
             request.session["corrections"] = items
-            messages.success(request, "Đã ghi nhận yêu cầu mẫu. Bạn có thể chuyển sang Manager để thử phê duyệt.")
+            messages.success(request, "Đã ghi nhận yêu cầu mẫu. Bạn có thể chuyển sang vai trò quản lý để thử phê duyệt.")
             return redirect("my_corrections")
     return page(request, "correction_form.html", {"title": "Đề nghị hiệu chỉnh", "section": "my_corrections", "form": form})
 
@@ -336,7 +336,7 @@ def detections(request):
     items = []
     filter_error = ""
     if result not in ("", "Recognized", "Unknown") or (result == "Unknown" and request.GET.get("employee_id")):
-        filter_error = "Bộ lọc Unknown không kết hợp với một nhân viên cụ thể."
+        filter_error = "Bộ lọc Không xác định không kết hợp với một nhân viên cụ thể."
     elif form.is_valid():
         serial = 1
         for row in rows:

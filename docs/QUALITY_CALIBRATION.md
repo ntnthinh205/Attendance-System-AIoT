@@ -1,7 +1,7 @@
 # Camera quality calibration
 
 U001/N08 requires a single clear face; C02 keeps this gate on the device. The
-gate in `esp32s3-test/main/face_quality.h` rejects multiple faces, small/cropped
+gate in `esp32s3-firmware/main/face_quality.h` rejects multiple faces, small/cropped
 faces, unreliable landmarks, nonfrontal poses, bad exposure and blur before
 embedding. Failed frames cannot enter attendance or enrollment. They also do not
 count as a no-face interval for presence rearming.
@@ -9,7 +9,7 @@ count as a no-face interval for presence rearming.
 Pixel checks sample the original decoded RGB face region, every other pixel,
 without extra frame buffers. Mean luma and the fraction below 16/above 239 detect
 exposure problems. Variance of a four-neighbor Laplacian measures sharpness.
-Thresholds in `esp32s3-test/face_quality.json` are currently **provisional**:
+Thresholds in `esp32s3-firmware/face_quality.json` are currently **provisional**:
 variance 40, mean luma 25–235 and clipped fraction at most 0.60. These are
 development starting values, not measured performance or accepted calibration.
 

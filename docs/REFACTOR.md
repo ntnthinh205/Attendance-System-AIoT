@@ -16,11 +16,11 @@ boundaries), C08–C09 (commit/ACK and retries), C14–C16 (time/history), N13�
 
 | Previous implementation | Canonical location | Compatibility |
 |---|---|---|
-| `esp32s3-test/face_database.py` | `host/gallery/database.py` | Old module re-exports the same objects |
-| `esp32s3-test/hybrid_gallery.py` | `host/gallery/snapshot.py` | Old format/constants/function imports remain supported |
-| `esp32s3-test/hybrid_server.py` | `host/api/{cli,app,schemas,storage}.py` | Old command and `create_app`/schema imports still work |
-| `esp32s3-test/camera_viewer.py` | `host/viewer/app.py` + `index.html` | Old command and viewer imports still work |
-| Python tests in `esp32s3-test/tests/` | Root `tests/` | Old discovery command forwards to the canonical suite |
+| `esp32s3-firmware/face_database.py` | `host/gallery/database.py` | Old module re-exports the same objects |
+| `esp32s3-firmware/hybrid_gallery.py` | `host/gallery/snapshot.py` | Old format/constants/function imports remain supported |
+| `esp32s3-firmware/hybrid_server.py` | `host/api/{cli,app,schemas,storage}.py` | Old command and `create_app`/schema imports still work |
+| `esp32s3-firmware/camera_viewer.py` | `host/viewer/app.py` + `index.html` | Old command and viewer imports still work |
+| Python tests in `esp32s3-firmware/tests/` | Root `tests/` | Old discovery command forwards to the canonical suite |
 | Host requirements under firmware | `host/requirements*.txt` + root requirements | Old requirements files include the new ones |
 | Live settings inheriting demo settings | `web/config/base.py` shared by two independent settings modules | Same live/demo commands and settings-module names |
 | Filters and CSV mixed into `attendance/views.py` | `attendance/forms.py`, `exports.py`, existing `selectors.py` | Same routes, validation, permissions and CSV output |
@@ -37,12 +37,12 @@ instead of assuming the shell Python has the same version. Explicit
   protocol, gallery binary layout, thresholds, partitions or event queue semantics.
 - No change to PostgreSQL tables, migrations, original event payload comparison,
   commit-before-ACK, auth guards, website routes or private data paths.
-- `.env`, `edge_config.json`, `faces.json`, existing records and accounts stay in
-  place. Default data paths are centralized in `host/paths.py`; no sample/secret
-  copying happens at import or service startup.
-- Firmware remains in `esp32s3-test/`, because renaming its existing build/tool
-  paths adds disruption without clarifying the runtime ownership further.
-  S3 is still a development target, not classic ESP32-CAM acceptance.
+- `.env`, existing records and accounts retain their storage locations.
+  `edge_config.json`, `faces.json` and the gallery snapshot move with the firmware
+  directory. `host/paths.py` defines their default paths.
+- The S3 development project now lives in `esp32s3-firmware/`. Its target,
+  partition map and private inputs carry forward. See [SETUP.md](SETUP.md) for
+  moving an existing checkout and rebuilding after the path change.
 - The viewer HTML is extracted from the existing Python literal without changing
   its bytes. Its HTTP behavior, serial reconnection and quality handling remain.
 - No Manager Mode, Employee CRUD, image lifecycle, correction/audit workflow or

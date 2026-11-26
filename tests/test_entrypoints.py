@@ -70,10 +70,10 @@ class LauncherTests(unittest.TestCase):
         self.executable('.tools/esp-idf/export.sh', 'export PATH="$PWD/.tools/esp-idf/bin:$PATH"\n')
         self.executable('.tools/esp-idf/bin/idf.py',
                         '#!/bin/sh\nprintf "%s\\n" "$PWD" "$IDF_PYTHON_ENV_PATH" "$TEST_IDF_ACTIVE" "$@"\n')
-        (self.root / 'esp32s3-test').mkdir()
+        (self.root / 'esp32s3-firmware').mkdir()
         result = self.run_launcher('firmware', 'build')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), [str(self.root / 'esp32s3-test'),
+        self.assertEqual(result.stdout.splitlines(), [str(self.root / 'esp32s3-firmware'),
                          str(self.root / env_dir), '1', 'build'])
 
     def test_missing_configuration_fails_before_launch(self):

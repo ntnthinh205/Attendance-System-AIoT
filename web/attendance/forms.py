@@ -19,7 +19,7 @@ class EmployeeAuthenticationForm(AuthenticationForm):
 class EventFilter(forms.Form):
     from_date = forms.DateField(label='Từ ngày', widget=forms.DateInput(attrs={'type': 'date'}))
     to_date = forms.DateField(label='Đến ngày', widget=forms.DateInput(attrs={'type': 'date'}))
-    employee_id = forms.CharField(label='Employee ID', required=False, max_length=128)
+    employee_id = forms.CharField(label='Mã nhân viên', required=False, max_length=128)
 
     def clean(self):
         data = super().clean()

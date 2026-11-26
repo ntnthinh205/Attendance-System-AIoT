@@ -35,7 +35,7 @@ case "$service" in
         fi
         source .tools/esp-idf/export.sh
         set -u
-        cd esp32s3-test
+        cd esp32s3-firmware
         exec idf.py "$@"
         ;;
     *) echo 'Usage: ./run-local.sh {api|web|viewer|manage|retention|firmware} [arguments...]' >&2; exit 2 ;;

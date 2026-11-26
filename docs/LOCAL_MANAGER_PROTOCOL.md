@@ -57,8 +57,15 @@ viewer no longer reads its old JSON roster.
 
 The initial Manager uses the explicit deployment bootstrap command and a named
 existing account. No role is inferred from Django staff/superuser flags. These
-source changes are not deployed, built or tested yet. Verify expired/failed
+screens and server flows have automated coverage. On the physical device, verify expired/failed
 sessions, invalid origins/hosts, mode transitions with queued frames, rejected and
 uncertain changes, delete reauthentication and gallery-application failures before
 operational use. The local HTTP interface is LAN-only; Edge–Server and attendance
 Web HTTPS deployment remains a separate requirement.
+
+The LAN screen shows one task at a time on small displays. The browser-local
+`POST /manager` response includes `change_committed: true` only when that request
+confirms a server commit. The UI uses this action-scoped signal to close an edit
+or delete screen. `committed_revision` and `cache_applied` still describe snapshot
+state. Browser polling and the server API contracts are unchanged. The USB
+camera screen remains read-only and links to the device's LAN control page.

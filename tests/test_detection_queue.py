@@ -7,7 +7,7 @@ import unittest
 
 class QueueTests(unittest.TestCase):
     def test_capacity_preservation_exact_ack_and_wraparound(self):
-        project = Path(__file__).resolve().parents[1] / 'esp32s3-test'
+        project = Path(__file__).resolve().parents[1] / 'esp32s3-firmware'
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / 'queue-check'
             subprocess.run([shutil.which('c++'), '-std=c++17', '-Wall', '-Wextra', '-Werror',

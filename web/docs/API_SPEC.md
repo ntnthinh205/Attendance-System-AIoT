@@ -6,7 +6,7 @@
 
 Luồng thử nghiệm hiện có dùng `/v1/gallery` (MBF512V2) và `/v1/events`; `/v1/recognize` trả 410 theo C02,
 lưu PostgreSQL và đọc qua Django. Nó chưa triển khai endpoint multipart/JPEG bên dưới.
-Xem [hợp đồng firmware hiện tại](../../esp32s3-test/HYBRID.md#api-server-mẫu)
+Xem [hợp đồng firmware hiện tại](../../esp32s3-firmware/HYBRID.md#api-server-mẫu)
 và [hướng dẫn chạy](../../docs/SETUP.md).
 
 ## 1. Quy ước chung

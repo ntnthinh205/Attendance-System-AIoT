@@ -36,20 +36,20 @@ remove it from its pending queue.
 
 | Folder | Purpose |
 |---|---|
-| `esp32s3-test/main/` | Firmware running on the board: camera, AI, local Manager page and uploads. |
+| `esp32s3-firmware/main/` | Firmware running on the board: camera, AI, local Manager page and uploads. |
 | `host/api/` | FastAPI backend: device authentication, upload validation and database transactions. |
 | `host/gallery/` | Face-gallery format/checksums and preserved legacy import helpers. |
 | `host/viewer/` | Computer-side USB camera/diagnostic viewer; its page is separate from the attendance website. |
 | `web/attendance/` | Live Django attendance models, permissions, pages, correction workflows and CSV export. |
 | `web/frontend/` | Website templates, CSS/JavaScript and a separate synthetic preview. Django renders the live frontend; there is no separate frontend build/server. |
 | `web/config/` | Django settings and URL routing, with separate live and preview configurations. |
-| `tests/`, `esp32s3-test/tests/` | Host contract tests and native C++ firmware checks. Django tests also live in `web/attendance/`. |
+| `tests/`, `esp32s3-firmware/tests/` | Host contract tests and native C++ firmware checks. Django tests also live in `web/attendance/`. |
 | `docs/` | Setup, detailed code map, protocols and verification evidence. |
 | `var/` | Ignored private images, certificates and backups, outside version control. |
 
-`.venv/`, `.tools/` and `esp32s3-test/build/` contain installed tools or generated
+`.venv/`, `.tools/` and `esp32s3-firmware/build/` contain installed tools or generated
 artifacts. Start with the source folders above when reading or changing code.
-Old Python scripts such as `esp32s3-test/hybrid_server.py` forward to `host/` for
+Old Python scripts such as `esp32s3-firmware/hybrid_server.py` forward to `host/` for
 compatibility; they are not additional backend implementations.
 
 ## Important files
@@ -58,11 +58,11 @@ compatibility; they are not additional backend implementations.
 |---|---|
 | `run-local.sh` | Loads `.env` and starts the selected service or firmware command. |
 | `compose.yaml` | Runs PostgreSQL with a persistent Docker volume. |
-| `esp32s3-test/main/app_main.c` | Firmware entry point; starts recognition/synchronization and the camera. |
-| `esp32s3-test/main/face_embedding.cpp`, `face_quality.h` | Detect/check a face and calculate its embedding on the board. |
-| `esp32s3-test/main/hybrid_match.h` | Matches the local gallery and controls when continuous presence may produce another event. |
-| `esp32s3-test/main/hybrid_recognition.cpp`, `detection_queue.h` | Keep pending JPEG/events, synchronize time/gallery and upload independently of inference. |
-| `esp32s3-test/main/local_manager.cpp`, `local_manager.html` | Local face authentication and employee-management interface; attendance pauses during Manager Mode. |
+| `esp32s3-firmware/main/app_main.c` | Firmware entry point; starts recognition/synchronization and the camera. |
+| `esp32s3-firmware/main/face_embedding.cpp`, `face_quality.h` | Detect/check a face and calculate its embedding on the board. |
+| `esp32s3-firmware/main/hybrid_match.h` | Matches the local gallery and controls when continuous presence may produce another event. |
+| `esp32s3-firmware/main/hybrid_recognition.cpp`, `detection_queue.h` | Keep pending JPEG/events, synchronize time/gallery and upload independently of inference. |
+| `esp32s3-firmware/main/local_manager.cpp`, `local_manager.html` | Local face authentication and employee-management interface; attendance pauses during Manager Mode. |
 | `host/api/app.py`, `schemas.py` | Define API routes, device authorization, request limits and payload validation. |
 | `host/api/detections.py`, `manager.py`, `gallery.py` | Persist detections, perform authorized employee transactions and publish gallery snapshots. |
 | `host/web.py`, `host/tls.py` | Launch Django and share direct HTTPS configuration with the API. |
@@ -73,7 +73,7 @@ compatibility; they are not additional backend implementations.
 | `web/attendance/retention.py` | Delete expired private images while keeping detection/history metadata. |
 | `web/config/urls_live.py` | Map live website URLs to Django views. |
 
-Private configuration stays in `.env` and `esp32s3-test/edge_config.json`.
+Private configuration stays in `.env` and `esp32s3-firmware/edge_config.json`.
 The preserved `faces.json` supports initial import/legacy compatibility;
 PostgreSQL is the current canonical source. Detection JPEGs live in private files;
 their hashes, paths and expiry metadata live in PostgreSQL.

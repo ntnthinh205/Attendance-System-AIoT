@@ -93,7 +93,7 @@ class FrontendPreviewTests(SimpleTestCase):
         response = self.client.get('/manager/detections/', {'result': 'Unknown'})
         self.assertTrue(all(item['result'] == 'Unknown' for item in response.context['page_obj']))
         response = self.client.get('/manager/detections/', {'result': 'Unknown', 'employee_id': 'NV002'})
-        self.assertContains(response, 'Bộ lọc Unknown không kết hợp')
+        self.assertContains(response, 'Bộ lọc Không xác định không kết hợp')
         response = self.client.get('/manager/attendance/', {'from': '2025-01-01', 'to': '2025-01-01'})
         self.assertContains(response, 'Chưa có dữ liệu phù hợp')
         response = self.client.get('/manager/attendance/export.csv', {'employee_id': 'NV002', 'from': TODAY.isoformat(), 'to': TODAY.isoformat()})

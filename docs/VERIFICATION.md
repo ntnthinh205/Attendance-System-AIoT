@@ -94,6 +94,7 @@ read clock/heap/queue/TLS status without resetting potentially pending records.
    trials, and endurance gates. An S3 build or synthetic test is not that evidence.
 
 Last verified application SHA256: `f537cffb28c9c88d17efd18f6733922231f7b43ccfae39a5ab106f5a147bb56d`.
+The retained flashed image is stored privately at `var/backups/face_embedding_flashed.bin`.
 
 The complete pipeline goal remains unproven until the missing live/hardware
 checks are satisfied. Automated green results must not be presented as full

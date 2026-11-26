@@ -1,0 +1,9 @@
+{% extends 'frontend/base.html' %}
+{% block layout %}
+<main id="main" class="main-content">
+  <section class="error-page">
+    <h1>{% block error_title %}{% endblock %}</h1>
+    <a class="button primary" href="{% url 'home' %}">Về trang chính</a>
+  </section>
+</main>
+{% endblock %}

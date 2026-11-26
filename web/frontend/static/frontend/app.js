@@ -107,7 +107,9 @@ document.querySelectorAll("[data-image-url]").forEach((link) =>
             ? "Ảnh đã hết hạn lưu trữ 30 ngày. Metadata nhận diện vẫn được giữ."
             : response.status === 403
               ? "Bạn không có quyền xem ảnh này."
-              : "Dữ liệu mẫu không kèm ảnh khuôn mặt. Chưa có ảnh để hiển thị.";
+              : response.status === 404
+                ? "Bản ghi này không có ảnh."
+                : "Ảnh tạm thời không khả dụng. Vui lòng thử lại.";
         content.textContent = text;
         return;
       }

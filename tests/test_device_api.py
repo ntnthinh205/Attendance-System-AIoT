@@ -45,7 +45,7 @@ class HybridTests(unittest.TestCase):
         self.assertAlmostEqual(threshold, .5)
         compiler = shutil.which('c++')
         self.assertIsNotNone(compiler)
-        project = Path(__file__).resolve().parents[1] / 'esp32s3-test'
+        project = Path(__file__).resolve().parents[1] / 'esp32s3-firmware'
         executable = self.root/'match-check'
         subprocess.run([compiler, '-std=c++17', '-I'+str(project/'main'), str(project/'tests/hybrid_match_check.cpp'), '-o', str(executable)], check=True, capture_output=True)
         gallery_file = self.root/'gallery.bin'

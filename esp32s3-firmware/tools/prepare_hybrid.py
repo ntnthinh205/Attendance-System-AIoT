@@ -10,16 +10,16 @@ from urllib.parse import urlsplit
 from host.gallery.snapshot import validate_canonical_snapshot
 
 p = argparse.ArgumentParser()
-p.add_argument('--database', required=True)
 p.add_argument('--config', required=True)
 p.add_argument('--output', required=True)
 p.add_argument('--quality', required=True)
-p.add_argument('--snapshot', help='Canonical PostgreSQL snapshot exported by manage export_gallery')
+p.add_argument('--snapshot', required=True, type=Path,
+               help='Canonical PostgreSQL snapshot exported by manage export_gallery')
 a = p.parse_args()
 config = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
 output = Path(a.output)
 output.mkdir(parents=True, exist_ok=True)
-snapshot = Path(a.snapshot) if a.snapshot else Path(a.database).with_name('gallery_snapshot.bin')
+snapshot = a.snapshot
 if not snapshot.exists():
     raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
 binary = snapshot.read_bytes()

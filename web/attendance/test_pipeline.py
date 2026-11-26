@@ -167,7 +167,7 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(response.status_code,201,response.text)
         self.assertIsNone(Event.objects.get().identity_id)
         self.assertFalse(Attendance.objects.exists())
-        self.assertContains(self.client.get('/manager/detections/', {'from':self.day.isoformat(),'to':self.day.isoformat()}),'Unknown')
+        self.assertContains(self.client.get('/manager/detections/', {'from':self.day.isoformat(),'to':self.day.isoformat()}),'Không xác định')
 
     def test_disk_and_database_failures_never_acknowledge_or_aggregate(self):
         with patch('host.api.detections.psycopg.connect',side_effect=psycopg.OperationalError('synthetic outage')):

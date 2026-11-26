@@ -17,7 +17,7 @@ and full domain roles remain missing requirements, not approved scope reductions
 Viewer enrollment is blocked until Manager Mode is implemented. Run Django
 migrations and rebuild firmware together for the new `MBF512V2` gallery contract.
 
-ESP32 firmware and the FastAPI device server are in [`esp32s3-test/`](../esp32s3-test/README.md).
+ESP32 firmware and the FastAPI device server are in [`esp32s3-firmware/`](../esp32s3-firmware/README.md).
 The Django website is in [`web/`](../web/README.md).
 
 ## PostgreSQL integration test
@@ -48,7 +48,7 @@ Management commands work the same way: `./run-local.sh manage createsuperuser`,
 Keep an existing manager account rather than creating or resetting it again.
 
 The website reads this laptop's PostgreSQL database. The viewer is read-only.
-FastAPI reads `esp32s3-test/faces.json` on every gallery request; it does not recognize faces.
+FastAPI reads `esp32s3-firmware/faces.json` on every gallery request; it does not recognize faces.
 An enrollment or event stored by a server on another computer is not automatically copied here.
 
 ### 1. Start the database and install dependencies
@@ -65,7 +65,7 @@ set -a
 set +a
 docker compose up -d --wait postgres
 python3 -m venv .venv
-.venv/bin/python -m pip install -r esp32s3-test/requirements.txt -r web/requirements.txt
+.venv/bin/python -m pip install -r esp32s3-firmware/requirements.txt -r web/requirements.txt
 .venv/bin/python web/manage.py migrate
 .venv/bin/python web/manage.py createsuperuser
 ```
@@ -83,11 +83,11 @@ In a terminal at the repository root:
 set -a
 . ./.env
 set +a
-.venv/bin/python esp32s3-test/hybrid_server.py
+.venv/bin/python esp32s3-firmware/hybrid_server.py
 ```
 
-Use `esp32s3-test/edge_config.json` with the same `api_token` already embedded in the ESP32.
-If it does not exist, copy `esp32s3-test/edge_config.example.json` and configure it first.
+Use `esp32s3-firmware/edge_config.json` with the same `api_token` already embedded in the ESP32.
+If it does not exist, copy `esp32s3-firmware/edge_config.example.json` and configure it first.
 The firmware's `server_url` must point to this computer's LAN address on port 8766.
 Changing the embedded URL/token requires rebuilding and flashing; changing database storage does not.
 Swagger is available at <http://127.0.0.1:8766/docs>.
@@ -140,7 +140,7 @@ IDF_TOOLS_PATH="$PWD/.tools/espressif" .tools/esp-idf/install.sh esp32s3
 ```
 
 Skip cloning/installing if these tools are already prepared. The build reads Wi-Fi, API token,
-and `server_url` from `esp32s3-test/edge_config.json` and includes the local face gallery.
+and `server_url` from `esp32s3-firmware/edge_config.json` and includes the local face gallery.
 Keep generated binaries/private headers out of Git: they contain credentials and face templates.
 
 When the board is connected, stop the camera viewer first. If it runs in the background,
@@ -176,7 +176,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 import uuid
 
-config = json.loads(Path('esp32s3-test/edge_config.json').read_text())
+config = json.loads(Path('esp32s3-firmware/edge_config.json').read_text())
 event = {
     'event_id': 'manual-test-' + uuid.uuid4().hex,
     'device_id': 'manual-test', 'employee_id': 'manual-test-person',
@@ -203,11 +203,11 @@ These tests use a separate Django test database and a temporary PostgreSQL schem
 The configured PostgreSQL user must have permission to create test databases.
 
 ```sh
-.venv/bin/python -m pip install -r esp32s3-test/requirements-dev.txt -r web/requirements-dev.txt
+.venv/bin/python -m pip install -r esp32s3-firmware/requirements-dev.txt -r web/requirements-dev.txt
 .venv/bin/python web/manage.py check
 .venv/bin/python web/manage.py makemigrations --check --dry-run
 .venv/bin/python web/manage.py test attendance
-PYTHONPATH=esp32s3-test TEST_DATABASE_URL="$DATABASE_URL" .venv/bin/python -m unittest discover -s esp32s3-test/tests -v
+PYTHONPATH=esp32s3-firmware TEST_DATABASE_URL="$DATABASE_URL" .venv/bin/python -m unittest discover -s esp32s3-firmware/tests -v
 .venv/bin/python web/manage.py test frontend --settings=config.preview_settings
 ```
 

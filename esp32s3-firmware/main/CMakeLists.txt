@@ -12,7 +12,7 @@ if(NOT EDGE_CA_ERROR AND NOT EDGE_CA_PATH STREQUAL "")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EDGE_CA_PATH}")
 endif()
 execute_process(COMMAND "${PYTHON}" "${PROJECT_DIR}/tools/prepare_hybrid.py"
-    --database "${PROJECT_DIR}/faces.json" --snapshot "${PROJECT_DIR}/gallery_snapshot.bin"
+    --snapshot "${PROJECT_DIR}/gallery_snapshot.bin"
     --config "${PROJECT_DIR}/edge_config.json" --quality "${PROJECT_DIR}/face_quality.json" --output "${HYBRID_GENERATED}"
     RESULT_VARIABLE HYBRID_RESULT)
 if(NOT HYBRID_RESULT EQUAL 0)

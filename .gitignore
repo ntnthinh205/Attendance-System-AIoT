@@ -8,4 +8,4 @@ __pycache__/
 .DS_Store
 .test-artifacts/
 /var/
-/esp32s3-test/gallery_snapshot.bin
+/esp32s3-firmware/gallery_snapshot.bin

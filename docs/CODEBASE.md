@@ -58,14 +58,14 @@ flowchart LR
 | `host/media.py` | Bounded JPEG validation, safe private paths and durable writes |
 | `host/tls.py`, `host/web.py`, `host/dev_tls.py` | Shared HTTPS settings, Django ASGI launch and development certificates |
 | `host/viewer/app.py`, `index.html` | USB receiver and read-only diagnostic page; no face-vector exposure |
-| `esp32s3-test/main/app_main.c`, `camera_stream.c` | Firmware startup, camera and USB transport |
-| `esp32s3-test/main/face_embedding.cpp`, `face_quality.h` | On-device single-face quality gate and MBF embedding |
-| `esp32s3-test/main/hybrid_match.h` | Canonical gallery contract, matching and continuous-presence state |
-| `esp32s3-test/main/detection_queue.h` | Fixed 20-record PSRAM metadata/JPEG queue; exact ACK removal |
-| `esp32s3-test/main/hybrid_recognition.cpp` | Capture-time records, independent network task, synchronization and telemetry |
-| `esp32s3-test/main/local_manager.*` | Device local page, fresh capture/session state, attendance pause and employee workflow |
-| `esp32s3-test/tools/prepare_hybrid.py` | Validate exported gallery/private config and generate build headers |
-| `esp32s3-test/face_quality.json` | Quality thresholds; provisional until measured Validation calibration |
+| `esp32s3-firmware/main/app_main.c`, `camera_stream.c` | Firmware startup, camera and USB transport |
+| `esp32s3-firmware/main/face_embedding.cpp`, `face_quality.h` | On-device single-face quality gate and MBF embedding |
+| `esp32s3-firmware/main/hybrid_match.h` | Canonical gallery contract, matching and continuous-presence state |
+| `esp32s3-firmware/main/detection_queue.h` | Fixed 20-record PSRAM metadata/JPEG queue; exact ACK removal |
+| `esp32s3-firmware/main/hybrid_recognition.cpp` | Capture-time records, independent network task, synchronization and telemetry |
+| `esp32s3-firmware/main/local_manager.*` | Device local page, fresh capture/session state, attendance pause and employee workflow |
+| `esp32s3-firmware/tools/prepare_hybrid.py` | Validate exported gallery/private config and generate build headers |
+| `esp32s3-firmware/face_quality.json` | Quality thresholds; provisional until measured Validation calibration |
 | `web/attendance/models.py`, `migrations/` | Shared canonical schema and additive schema changes |
 | `web/attendance/identity.py`, `management/commands/` | Explicit deployment import/bootstrap/export and image-expiry commands |
 | `web/attendance/permissions.py`, `forms.py` | Active domain-role checks and user-input validation |
@@ -75,10 +75,10 @@ flowchart LR
 | `web/attendance/retention.py` | Capture-based image expiry, orphan cleanup and retry-safe deletion |
 | `web/config/base.py`, `settings.py`, `urls_live.py` | Shared presentation settings and real PostgreSQL/auth routes |
 | `web/config/preview_settings.py`, `urls.py`, `web/frontend/` | Isolated synthetic preview plus reusable templates/assets |
-| `tests/`, `esp32s3-test/tests/`, `web/attendance/test*.py` | Host contracts, native firmware behavior and PostgreSQL/web integration checks |
+| `tests/`, `esp32s3-firmware/tests/`, `web/attendance/test*.py` | Host contracts, native firmware behavior and PostgreSQL/web integration checks |
 | `docs/SETUP.md`, `HTTPS.md`, `LOCAL_MANAGER_PROTOCOL.md` | Operational setup, TLS and local Manager protocol |
 
-Old Python scripts under `esp32s3-test/` are small compatibility adapters. New host
+Old Python scripts under `esp32s3-firmware/` are small compatibility adapters. New host
 logic belongs in `host/`; firmware paths remain stable for ESP-IDF and the existing
 partition map. Do not move private files just because code was reorganized.
 
@@ -129,10 +129,10 @@ There is no employee/face CRUD in the attendance website or USB viewer.
 
 | Data | Location |
 |---|---|
-| Credentials and connection settings | Ignored root `.env` and `esp32s3-test/edge_config.json` |
-| Preserved import samples | Ignored `esp32s3-test/faces.json`; not the new pipeline authority |
+| Credentials and connection settings | Ignored root `.env` and `esp32s3-firmware/edge_config.json` |
+| Preserved import samples | Ignored `esp32s3-firmware/faces.json`; not the new pipeline authority |
 | Canonical employees/templates and history | PostgreSQL and its persistent Docker volume |
-| Firmware initial gallery | Ignored `esp32s3-test/gallery_snapshot.bin`, exported from PostgreSQL |
+| Firmware initial gallery | Ignored `esp32s3-firmware/gallery_snapshot.bin`, exported from PostgreSQL |
 | Applied board cache / old pending metadata | Existing NVS partition; never erase to resolve an update |
 | New pending JPEG/metadata | PSRAM only, fixed 650-KiB payload; no power-loss recovery requirement |
 | Private images and TLS material | Ignored `var/private-media/` and `var/tls/` |

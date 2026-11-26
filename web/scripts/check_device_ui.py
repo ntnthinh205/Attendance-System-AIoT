@@ -1,0 +1,205 @@
+"""Exercise the shipped local and USB interfaces at phone widths with simulated data."""
+
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+from PIL import Image, ImageDraw
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+ARTIFACTS = Path(os.environ.get('UI_ARTIFACTS', ROOT / '.test-artifacts'))
+ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
+
+def capture(page, name):
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert page.locator('html').get_attribute('lang') == 'vi'
+    page.screenshot(path=ARTIFACTS / f'{name}.png', full_page=True, animations='disabled')
+
+
+def local_workflow(browser):
+    page = browser.new_page(viewport={'width': 360, 'height': 740}, locale='vi-VN')
+    origin = 'http://edge.review'
+    board = {'mode': 'attendance', 'message': '', 'face_ready': False}
+    employee = {'employee_id': 'NV-101', 'name': 'Lê Minh An', 'role': 'employee', 'version': 7}
+    roster = [employee]
+    changes = []
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('dialog', lambda dialog: dialog.accept())
+
+    def respond(route):
+        path = urlparse(route.request.url).path
+        if path == '/':
+            return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
+        if path == '/status':
+            return route.fulfill(json=board)
+        fields = route.request.post_data_json
+        action = fields['action']
+        assert route.request.headers['x-local-control'] == '1'
+        extra = {}
+        if action == 'start':
+            board.update(mode='authenticating', idle_seconds_left=24, face_ready=False, message='')
+        elif action == 'verify':
+            assert board['face_ready']
+            deleting = board['mode'] == 'reauthenticating'
+            board.update(mode='manager', face_ready=False, delete_ready=deleting, idle_seconds_left=176)
+        elif action == 'list':
+            extra['employees'] = roster
+        elif action == 'enroll':
+            board.update(mode='enrolling', face_ready=False, message='')
+        elif action == 'change':
+            changes.append(fields)
+            if fields['kind'] == 'update':
+                # An earlier commit id must never be mistaken for this rejected edit.
+                board['message'] = 'Dữ liệu bị trùng hoặc đã thay đổi.'
+            else:
+                board.update(retry_pending=True, message='Máy chủ chưa phản hồi.')
+        elif action == 'retry':
+            assert board['retry_pending'] and len(changes) == 1
+            roster.append({'employee_id': 'NV-102', 'name': 'Vũ Gia Hân', 'role': 'employee', 'version': 1})
+            board.update(mode='manager', retry_pending=False, face_ready=False, cache_applied=False,
+                         committed_revision='revision-demo', message='Máy chủ đã lưu. Thiết bị chưa cập nhật.')
+            extra['change_committed'] = True
+        elif action == 'apply':
+            board.update(cache_applied=True, message='Thiết bị đã cập nhật.')
+        elif action == 'cancel':
+            board.update(mode='manager', face_ready=False, delete_ready=False, message='')
+        elif action == 'delete_begin':
+            assert fields == {'action': action, 'employee_id': 'NV-101', 'version': 7, 'confirmed': True}
+            board.update(mode='reauthenticating', face_ready=False, message='')
+        elif action == 'remove':
+            assert board['delete_ready']
+            roster.remove(employee)
+            board.update(delete_ready=False, committed_revision='revision-demo-2',
+                         cache_applied=True, message='Đã lưu và cập nhật thiết bị.')
+            extra['change_committed'] = True
+        else:
+            raise AssertionError(action)
+        return route.fulfill(json={**board, **extra})
+
+    page.route(origin + '/**', respond)
+    page.goto(origin)
+    expect(page.locator('#start')).to_be_enabled()
+    capture(page, 'thiet-bi-01-diem-danh')
+    page.locator('#start').click()
+    expect(page.locator('#verify')).to_be_disabled()
+    capture(page, 'thiet-bi-02-xac-thuc')
+    board['face_ready'] = True
+    page.locator('#verify').click()
+    expect(page.locator('#roster')).to_contain_text('Lê Minh An')
+    expect(page.locator('#editor')).to_be_hidden()
+    capture(page, 'thiet-bi-03-danh-sach')
+    page.locator('#new').click()
+    page.locator('#employee-id').fill('NV-102')
+    page.locator('#employee-name').fill('Vũ Gia Hân')
+    page.locator('#username').fill('gia-han')
+    page.locator('#password').fill('ChiLaMatKhauMau123')
+    page.locator('#capture').click()
+    expect(page.locator('#capture-state')).to_contain_text('Đưa một khuôn mặt')
+    board['face_ready'] = True
+    expect(page.locator('#save')).to_be_visible()
+    capture(page, 'thiet-bi-04-them')
+    page.locator('#save').click()
+    expect(page.locator('#retry')).to_be_visible()
+    assert changes[0]['kind'] == 'create' and changes[0]['expected_version'] == 0
+    page.locator('#retry').click()
+    expect(page.locator('#editor')).to_be_hidden()
+    expect(page.locator('#roster')).to_contain_text('Vũ Gia Hân')
+    expect(page.locator('#apply')).to_be_visible()
+    capture(page, 'thiet-bi-05-cho-dong-bo')
+    page.locator('#apply').click()
+    expect(page.locator('#apply')).to_be_hidden()
+
+    page.get_by_role('button', name='Sửa', exact=True).first.click()
+    expect(page.locator('#account-fields')).to_be_hidden()
+    expect(page.locator('#employee-id')).to_have_value('NV-101')
+    page.locator('#capture').click()
+    expect(page.locator('#capture-state')).to_contain_text('Đưa một khuôn mặt')
+    board['face_ready'] = True
+    page.locator('#save').click()
+    expect(page.locator('#message')).to_contain_text('Dữ liệu bị trùng')
+    expect(page.locator('#editor')).to_be_visible()
+    assert changes[1]['kind'] == 'update' and changes[1]['expected_version'] == 7
+    assert 'password' not in changes[1]
+    capture(page, 'thiet-bi-06-sua-nhan-vien')
+    page.locator('#cancel').click()
+    page.locator('#roster').get_by_role('button', name='Ngừng hoạt động').first.click()
+    expect(page.locator('#mode')).to_have_text('Xác thực lại')
+    expect(page.locator('#remove')).to_be_hidden()
+    board['face_ready'] = True
+    page.locator('#verify').click()
+    expect(page.locator('#remove')).to_be_enabled()
+    capture(page, 'thiet-bi-07-xac-nhan-ngung-hoat-dong')
+    page.locator('#remove').click()
+    expect(page.locator('#roster')).not_to_contain_text('Lê Minh An')
+    board.update(mode='attendance', idle_seconds_left=0, message='Phiên đã hết hạn.')
+    expect(page.locator('#start')).to_be_enabled()
+    expect(page.locator('#message')).to_have_text('Phiên đã hết hạn.')
+    assert page.locator('#roster').inner_text() == ''
+    assert not errors, errors
+    page.close()
+
+
+def camera_workflow(browser):
+    page = browser.new_page(viewport={'width': 320, 'height': 640}, locale='vi-VN')
+    origin = 'http://camera.review'
+    frame = ARTIFACTS / 'camera-frame.png'
+    sample = Image.new('RGB', (320, 240), '#294d45')
+    draw = ImageDraw.Draw(sample)
+    draw.ellipse((132, 46, 188, 108), fill='#9ed6c4')
+    draw.rounded_rectangle((108, 120, 212, 181), radius=25, fill='#9ed6c4')
+    sample.save(frame)
+    device = {'wifi': True, 'clock_ready': True, 'pending_events': 1, 'mode': 'attendance', 'local_ip': '192.0.2.10'}
+    quality = {'accepted': True, 'status': 'accepted'}
+    result = {'source': 'edge', 'status': 'matched', 'name': 'Lê Minh An', 'id': 'NV-101',
+              'event_status': 'saved', 'event_id': 'review-1'}
+    status = {'age': .1, 'face_age': .1, 'device': device, 'face': {'quality': quality}, 'recognition': result}
+
+    def respond(route):
+        path = urlparse(route.request.url).path
+        if path == '/':
+            return route.fulfill(path=ROOT / 'host/viewer/index.html', content_type='text/html')
+        if path == '/stream':
+            return route.fulfill(path=frame, content_type='image/png')
+        return route.fulfill(json=status)
+
+    page.route(origin + '/**', respond)
+    page.goto(origin)
+    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
+    capture(page, 'camera-01-nhan-dien')
+    result.update(event_status='none', event_id='')
+    device.update(last_ack_id='review-1', pending_events=0)
+    expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
+    capture(page, 'camera-02-da-dong-bo')
+    device.update(last_ack_id='another-event', local_ip='192.0.2.11')
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.11/')
+    expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
+    result.update(status='unknown', event_status='saved', event_id='review-2')
+    device.update(wifi=False, pending_events=2)
+    expect(page.locator('#recognition')).to_have_text('Không xác định')
+    expect(page.locator('#device')).to_have_text('Mất mạng · 2 lượt chờ')
+    capture(page, 'camera-03-mat-mang')
+    result.update(event_status='storage_error', event_id='')
+    expect(page.locator('#device')).to_have_text('Không lưu được lượt nhận diện.')
+    capture(page, 'camera-04-loi-luu')
+    quality.update(accepted=False, status='multiple_faces')
+    expect(page.locator('#quality')).to_have_text('Mỗi lần chỉ một người đứng trước camera.')
+    capture(page, 'camera-05-nhieu-khuon-mat')
+    status['age'] = 3
+    expect(page.locator('#device')).to_be_hidden()
+    expect(page.locator('#connection')).to_be_visible()
+    capture(page, 'camera-06-mat-camera')
+    page.close()
+    frame.unlink()
+
+
+if __name__ == '__main__':
+    with sync_playwright() as playwright:
+        executable = os.environ.get('CHROMIUM_EXECUTABLE')
+        browser = playwright.chromium.launch(executable_path=executable, args=['--no-proxy-server'])
+        local_workflow(browser)
+        camera_workflow(browser)
+        browser.close()
+    print('PASS: local controls (360 px) and camera feedback (320 px).')

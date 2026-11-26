@@ -2,7 +2,7 @@
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEVICE_DIR = PROJECT_ROOT / 'esp32s3-test'
+DEVICE_DIR = PROJECT_ROOT / 'esp32s3-firmware'
 FACES_PATH = DEVICE_DIR / 'faces.json'
 EDGE_CONFIG_PATH = DEVICE_DIR / 'edge_config.json'
 PRIVATE_MEDIA_ROOT = PROJECT_ROOT / 'var' / 'private-media'

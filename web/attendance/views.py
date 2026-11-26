@@ -85,11 +85,12 @@ def index(request):
     events, rows = Event.objects.none(), []
     if form.is_valid():
         data = form.cleaned_data
-        events = filtered_events(data)
-        if not manager_scope:
-            events = events.filter(identity=actor)
-            data['employee_id'] = actor.employee_id
-        rows = canonical_attendance(data, actor, manager=manager_scope)
+        if detections:
+            events = filtered_events(data)
+        else:
+            if not manager_scope:
+                data['employee_id'] = actor.employee_id
+            rows = canonical_attendance(data, actor, manager=manager_scope)
     section = 'detections' if detections else 'attendance' if manager_scope else 'my_attendance'
     if request.path == '/manager/':
         section = 'dashboard'
@@ -98,7 +99,7 @@ def index(request):
         'manager_view': manager_scope, 'section': section,
         'title': 'Lịch sử nhận diện' if detections else 'Điểm danh nhân viên' if manager_scope else 'Điểm danh của tôi',
         'filter_form': form, 'page_obj': page, 'now': timezone.now(),
-        'event_count': events.count(), 'unsynced_count': events.filter(detected_at__isnull=True).count(),
+        'unsynced_count': events.filter(detected_at__isnull=True).count(),
     }, status=200 if form.is_valid() else 400)
 
 

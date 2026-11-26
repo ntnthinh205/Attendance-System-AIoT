@@ -26,7 +26,7 @@ bool face_ready=false, operation_busy=false;
 hybrid_core::Result captured_face;
 float enrollment[512]={};
 cJSON *pending_change=nullptr;
-std::string message="Attendance Mode", committed_revision, last_operation;
+std::string message="", committed_revision, last_operation;
 bool cache_applied=false;
 Request remote;
 ApplyGallery apply_gallery;
@@ -58,7 +58,7 @@ void close_mode(int64_t now,const char *reason) {
 void expire(int64_t now) {
     if(current==Mode::attendance) return;
     const int64_t limit=current==Mode::authenticating ? 30000000:180000000;
-    if(now-last_action>=limit) close_mode(now,"Session expired. Refresh the roster after authentication; an in-flight change may have committed.");
+    if(now-last_action>=limit) close_mode(now,"Phiên đã hết hạn. Hãy xác thực lại và kiểm tra danh sách nếu có thay đổi đang gửi.");
 }
 bool token_equal(const std::string &expected,const std::string &actual) {
     if(expected.empty() || expected.size()!=actual.size()) return false;
@@ -148,10 +148,10 @@ cJSON *credentials() {
     return body;
 }
 esp_err_t root(httpd_req_t *request) {
-    if(!valid_host(request)) return error(request,"Use the device's LAN IP address","403 Forbidden");
+    if(!valid_host(request)) return error(request,"Hãy mở trang bằng địa chỉ của thiết bị trong mạng nội bộ.","403 Forbidden");
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
     if(current!=Mode::attendance && !cookie_matches(request)) {
-        xSemaphoreGive(mutex); return error(request,"Another local browser owns Manager Mode","403 Forbidden");
+        xSemaphoreGive(mutex); return error(request,"Chế độ quản lý đang mở trên trình duyệt khác.","403 Forbidden");
     }
     if(!cookie_matches(request)) browser_key=random_key();
     std::string cookie="edge_manager="+browser_key+"; HttpOnly; SameSite=Strict; Path=/";
@@ -191,12 +191,12 @@ esp_err_t command(httpd_req_t *request) {
     }
     if(action=="enroll") {
         current=Mode::enrolling; clear_capture(); capture_after=now; last_action=now;
-        message="Show the employee's clear, single face, then save the change.";
+        message="";
         auto *body=state(); xSemaphoreGive(mutex); cJSON_Delete(input); return respond(request,body);
     }
     if(action=="cancel") {
         current=Mode::manager; clear_capture(); last_action=now; nonce.clear(); delete_proof.clear();
-        message="Capture cancelled; no employee change submitted.";
+        message="";
         auto *body=state(); xSemaphoreGive(mutex); cJSON_Delete(input); return respond(request,body);
     }
     if(action=="start" && current!=Mode::attendance) {
@@ -241,7 +241,7 @@ esp_err_t command(httpd_req_t *request) {
     } else if(action=="list") { payload=credentials(); path="/v2/manager/employees";
     } else if(action=="exit") {
         if(active) { payload=credentials(); path="/v2/manager/logout"; }
-        close_mode(now,"Attendance Mode. Session closed locally.");
+        close_mode(now,"Đã trở lại chế độ điểm danh.");
     } else if(action=="change" || action=="remove") {
         if(pending_change) { xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Retry the pending operation before submitting another change"); }
         if(action=="change" && (current!=Mode::enrolling || !face_ready)) {
@@ -291,21 +291,25 @@ esp_err_t command(httpd_req_t *request) {
     // Expiry wins even when a slow server response arrives after the local deadline.
     if(current==Mode::attendance) {
         if(committed) { committed_revision=expected_revision; cache_applied=applied; }
-        cJSON_Delete(reply); auto *body=state(); xSemaphoreGive(mutex); return respond(request,body);
+        cJSON_Delete(reply); auto *body=state();
+        if(committed) cJSON_AddBoolToObject(body,"change_committed",true);
+        xSemaphoreGive(mutex); return respond(request,body);
     }
     if(applying) {
         cache_applied=applied;
-        message=applied ? "Canonical gallery applied on this device.":"Server change remains committed; gallery application failed. Retry sync.";
+        message=applied ? "Thiết bị đã cập nhật.":"Máy chủ đã lưu. Thiết bị chưa cập nhật. Hãy đồng bộ lại.";
     } else if(rejected) {
         if(path && !strcmp(path,"/v2/manager/change")) {
             cJSON_Delete(pending_change); pending_change=nullptr;
         }
-        message=std::string("Server rejected the request (")+rejected+"). Refresh the roster and check the fields or authenticate again. No success was confirmed.";
+        message=!strcmp(rejected,"auth") ? "Hãy xác thực lại khuôn mặt quản lý." :
+                  !strcmp(rejected,"id_conflict") ? "Dữ liệu bị trùng hoặc đã thay đổi. Hãy tải lại danh sách và kiểm tra." :
+                  "Máy chủ từ chối yêu cầu. Hãy kiểm tra thông tin đã nhập.";
     } else if(!reply) {
-        message="Server did not confirm success. Pending changes keep the same operation ID for retry.";
+        message="Máy chủ chưa phản hồi. Hãy thử lại.";
     } else if(action=="start" || action=="delete_begin") {
         const char *challenge=field(reply,"challenge");
-        if(challenge) { nonce=challenge; capture_after=now; clear_capture(); message="Look at the camera, then verify your Manager face."; }
+        if(challenge) { nonce=challenge; capture_after=now; clear_capture(); message=""; }
     } else if(action=="verify") {
         const char *token=field(reply,"session_token"), *proof=field(reply,"delete_proof");
         if(token) session_token=token;
@@ -314,14 +318,15 @@ esp_err_t command(httpd_req_t *request) {
             auto *seconds=cJSON_GetObjectItemCaseSensitive(reply,"expires_in");
             proof_until=now+(cJSON_IsNumber(seconds) ? std::min(30,seconds->valueint):0)*1000000LL;
         }
-        if(token || proof) { current=Mode::manager; clear_capture(); nonce.clear(); message=proof ? "Manager reauthenticated. Confirm the pending deletion now.":"Manager authenticated. Attendance is paused."; }
+        if(token || proof) { current=Mode::manager; clear_capture(); nonce.clear(); message.clear(); }
     } else if(committed) {
         committed_revision=expected_revision; cache_applied=applied; current=Mode::manager;
         cJSON_Delete(pending_change); pending_change=nullptr; clear_capture(); delete_proof.clear();
-        message=applied ? "Server committed the change and the device applied its gallery.":"Server committed the change; gallery not applied yet. Retry sync.";
+        message=applied ? "Đã lưu và cập nhật thiết bị.":"Máy chủ đã lưu. Thiết bị chưa cập nhật.";
     }
     if((reply && !rejected) || applied) last_action=now;
     auto *body=state();
+    if(committed) cJSON_AddBoolToObject(body,"change_committed",true);
     if(action=="list" && reply) {
         auto *people=cJSON_GetObjectItemCaseSensitive(reply,"employees");
         if(cJSON_IsArray(people)) cJSON_AddItemToObject(body,"employees",cJSON_Duplicate(people,true));

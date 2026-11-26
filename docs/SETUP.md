@@ -9,7 +9,7 @@ for evidence; an old running process or earlier build does not run these changes
 
 ## 1. Existing setup or first setup?
 
-If this laptop already has `.env`, `.venv/`, `esp32s3-test/edge_config.json`,
+If this laptop already has `.env`, `.venv/`, `esp32s3-firmware/edge_config.json`,
 `faces.json` and database records, **keep them**. Do not copy example files over
 existing files, regenerate working device tokens, reset an account or delete a
 Docker volume just to restart the project.
@@ -66,8 +66,8 @@ silently fall back to HTTP.
 
 ## 3. Device/API configuration
 
-On first setup only, copy `esp32s3-test/edge_config.example.json` to
-`esp32s3-test/edge_config.json`. Edit that private file:
+On first setup only, copy `esp32s3-firmware/edge_config.example.json` to
+`esp32s3-firmware/edge_config.json`. Edit that private file:
 
 ```json
 {
@@ -201,6 +201,12 @@ pass `--host 0.0.0.0` and configure the certificate/allowed hosts for LAN access
 
 ## 6. Build the retained S3 development firmware
 
+For an existing checkout renamed from `esp32s3-test/`, move the private
+`edge_config.json`, `faces.json` and `gallery_snapshot.bin` into the new project
+directory if Git left them behind. Preserve their contents and file permissions.
+ESP-IDF build caches store absolute paths. Keep any separately retained flash
+images and let the build command create a fresh cache under `esp32s3-firmware/build/`.
+
 Skip installing tools if `.tools/esp-idf/` and the matching Python/tool environment
 already exist. First-time installation from the repository root:
 
@@ -221,7 +227,7 @@ The launcher activates the sole installed IDF 6.1 Python environment when one
 exists, even if your ordinary shell uses a different Python. If you have several
 IDF environments, explicitly set `IDF_PYTHON_ENV_PATH` to the intended one.
 
-The build invokes `esp32s3-test/tools/prepare_hybrid.py`, which imports
+The build invokes `esp32s3-firmware/tools/prepare_hybrid.py`, which imports
 `host/gallery/` to generate the embedded gallery and private settings under the
 build directory. Configuration/private face files remain at their original paths.
 The initial gallery now comes from `gallery_snapshot.bin`, exported from canonical
@@ -287,7 +293,7 @@ Django attendance tests use a separate test database. The configured DB user nee
 permission to create it. The standalone API PostgreSQL test is skipped unless
 `TEST_DATABASE_URL` names a migrated test database; it uses a temporary schema.
 Do not reset production records to make a test pass. The old discovery command
-under `esp32s3-test/tests` forwards to the canonical `tests/` suite.
+under `esp32s3-firmware/tests` forwards to the canonical `tests/` suite.
 
 For a synthetic website preview without a database or board:
 

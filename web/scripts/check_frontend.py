@@ -72,7 +72,7 @@ with sync_playwright() as playwright:
     page.goto(BASE + '/manager/detections/')
     page.locator('[data-image-url]').first.click()
     expect(page.get_by_role('dialog')).to_be_visible()
-    expect(page.get_by_text('Dữ liệu mẫu không kèm ảnh khuôn mặt. Chưa có ảnh để hiển thị.')).to_be_visible()
+    expect(page.get_by_text('Bản ghi này không có ảnh.')).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).not_to_be_visible()
 

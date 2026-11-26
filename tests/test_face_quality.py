@@ -8,7 +8,7 @@ import unittest
 from host.gallery.database import FaceDatabase
 from host.gallery.snapshot import canonical_snapshot
 
-ROOT = Path(__file__).resolve().parents[1] / 'esp32s3-test'
+ROOT = Path(__file__).resolve().parents[1] / 'esp32s3-firmware'
 
 
 class QualityTests(unittest.TestCase):
@@ -27,9 +27,10 @@ class QualityTests(unittest.TestCase):
             path=folder/'quality.json'
             binary, _, _ = canonical_snapshot([dict(employee_id='person-a',name='An',role='employee',version=1,
                 template_version=1,embedding=[1.]+[0.]*511)])
-            (folder/'gallery_snapshot.bin').write_bytes(binary)
+            snapshot = folder/'gallery_snapshot.bin'
+            snapshot.write_bytes(binary)
             (folder/'config.json').write_text(json.dumps({'server_url':'https://localhost:8766'}))
-            command=[sys.executable,str(ROOT/'tools/prepare_hybrid.py'),'--database',str(folder/'faces.json'),'--config',str(folder/'config.json'),'--quality',str(path),'--output',str(folder/'generated')]
+            command=[sys.executable,str(ROOT/'tools/prepare_hybrid.py'),'--snapshot',str(snapshot),'--config',str(folder/'config.json'),'--quality',str(path),'--output',str(folder/'generated')]
             path.write_text(json.dumps(quality))
             result=subprocess.run(command,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)

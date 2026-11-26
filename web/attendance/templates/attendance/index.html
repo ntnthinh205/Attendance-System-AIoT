@@ -1,39 +1,57 @@
 {% extends 'frontend/base.html' %}
 {% block content %}
-<div class="page-heading"><div><h1>{{ title }}</h1><p>{{ event_count }} sự kiện đã lưu; {{ unsynced_count }} sự kiện chưa có giờ hợp lệ trong bộ lọc.</p></div><a class="button secondary" href="{{ request.get_full_path }}">Làm mới</a></div>
-{% if section != 'detections' and filter_form.is_valid %}<p>{% if manager_view %}<a class="button secondary" href="{% url 'export_csv' %}?{{ request.GET.urlencode }}">Xuất CSV</a>{% else %}<a class="button primary" href="{% url 'correction_new' %}">Đề nghị hiệu chỉnh</a>{% endif %}</p>{% endif %}
+<div class="page-heading">
+  <h1>{{ title }}</h1>
+  {% if section != 'detections' and filter_form.is_valid %}
+    {% if manager_view %}
+      <a class="button secondary" href="{% url 'export_csv' %}?{{ request.GET.urlencode }}">{% include 'frontend/components/icon.html' with name='download' %}Xuất CSV</a>
+    {% else %}
+      <a class="button primary" href="{% url 'correction_new' %}">Đề nghị hiệu chỉnh</a>
+    {% endif %}
+  {% elif section == 'detections' %}
+    <a class="button secondary" href="{{ request.get_full_path }}">Làm mới</a>
+  {% endif %}
+</div>
 <div class="panel-shell"><section class="panel">
   {{ filter_form.non_field_errors }}
   <form method="get" class="filter-bar">
     <div class="field"><label for="id_from_date">Từ ngày</label><input type="date" id="id_from_date" name="from" value="{{ filter_form.from_date.value }}" required>{{ filter_form.from_date.errors }}</div>
     <div class="field"><label for="id_to_date">Đến ngày</label><input type="date" id="id_to_date" name="to" value="{{ filter_form.to_date.value }}" required>{{ filter_form.to_date.errors }}</div>
-    {% if manager_view %}<div class="field grow"><label for="id_employee_id">Employee ID</label>{{ filter_form.employee_id }}{{ filter_form.employee_id.errors }}</div>{% endif %}
+    {% if manager_view %}<div class="field grow"><label for="id_employee_id">Mã nhân viên</label>{{ filter_form.employee_id }}{{ filter_form.employee_id.errors }}</div>{% endif %}
     <button type="submit" class="button secondary">Lọc</button>
   </form>
-  <p>Giờ hiển thị theo Asia/Ho_Chi_Minh. Sự kiện chưa đồng bộ giờ được lọc theo ngày server nhận và không tính giờ vào/ra.</p>
   {% if page_obj %}
-  <div class="table-scroll" role="region" aria-label="Dữ liệu ESP32" tabindex="0"><table>
+  {% if section == 'detections' and unsynced_count %}
+    <p class="notice">{{ unsynced_count }} lượt chưa có giờ chụp, được lọc theo ngày tiếp nhận.</p>
+  {% endif %}
+  <div class="table-scroll live-rows" role="region" aria-label="{{ title }}" tabindex="0"><table role="table">
   {% if section == 'detections' %}
-    <thead><tr><th>Danh tính</th><th>Event ID / Thiết bị</th><th>Loại sự kiện</th><th>Thời điểm phát sinh</th><th>Server nhận</th><th>Nguồn / Similarity</th><th>Ảnh</th></tr></thead>
-    <tbody>{% for item in page_obj %}<tr>
-      <td><strong>{% if item.result == 'unknown' %}Unknown{% else %}{{ item.employee_name|default:item.employee_id }}{% endif %}</strong><span class="cell-note">{{ item.employee_id }}</span></td>
-      <td><code>{{ item.event_id }}</code><span class="cell-note">{{ item.device_id }}</span></td>
-      <td>{{ item.get_event_type_display|default:'Nhận diện' }}</td>
-      <td>{% if item.detected_at %}{{ item.detected_at|date:'d/m/Y H:i:s' }}{% else %}<span class="badge warning">Chưa đồng bộ giờ</span>{% endif %}</td>
-      <td>{{ item.received_at|date:'d/m/Y H:i:s' }}</td>
-      <td>{{ item.source }}<span class="cell-note">{{ item.similarity|floatformat:4 }}</span></td>
-      <td>{% if item.image_hash %}{% if item.image_key and item.image_expires_at > now %}<a class="text-button" href="{% url 'detection_image' item.event_id %}" data-image-url="{% url 'detection_image' item.event_id %}">Xem ảnh</a>{% else %}<span class="cell-note">Ảnh đã hết hạn</span>{% endif %}{% else %}<span class="cell-note">Bản cũ không có ảnh</span>{% endif %}</td>
+    <thead role="rowgroup"><tr role="row"><th>Danh tính</th><th>Giờ chụp</th><th>Ảnh</th><th>Thông tin bản ghi</th></tr></thead>
+    <tbody role="rowgroup">{% for item in page_obj %}<tr role="row">
+      <td role="cell" class="wide"><strong>{% if item.result == 'unknown' %}Không xác định{% else %}{{ item.employee_name|default:item.employee_id }}{% endif %}</strong>{% if item.employee_id %}<span class="cell-note">{{ item.employee_id }}</span>{% endif %}</td>
+      <td role="cell" data-label="Giờ chụp">{% if item.detected_at %}{{ item.detected_at|date:'d/m/Y H:i:s' }}{% else %}<span class="badge warning">Chưa có giờ chụp</span>{% endif %}</td>
+      <td role="cell" data-label="Ảnh">{% if item.image_hash %}{% if item.image_key and item.image_expires_at > now %}<a class="text-button" href="{% url 'detection_image' item.event_id %}" data-image-url="{% url 'detection_image' item.event_id %}">Xem ảnh</a>{% else %}Đã hết hạn{% endif %}{% else %}Không có ảnh{% endif %}</td>
+      <td role="cell" class="wide"><details class="scan-details"><summary>Chi tiết</summary>
+        <p>Mã lượt nhận diện {{ item.event_id }}</p>
+        <p>Thiết bị {{ item.device_id }}</p>
+        <p>{{ item.get_event_type_display|default:'Nhận diện' }} · {% if item.source == 'edge' %}Tại thiết bị{% else %}Tại máy chủ{% endif %}</p>
+        <p>Máy chủ nhận lúc {{ item.received_at|date:'d/m/Y H:i:s' }}</p>
+        <p>Điểm so khớp {{ item.similarity|floatformat:4 }}</p>
+      </details></td>
     </tr>{% endfor %}</tbody>
   {% else %}
-    <thead><tr><th>Danh tính</th><th>Ngày công</th><th>Giờ vào</th><th>Giờ ra ước tính</th><th>Số lần ghi nhận</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-    <tbody>{% for row in page_obj %}<tr>
-      <td><strong>{{ row.employee.name }}</strong><span class="cell-note">{{ row.employee.id }}</span></td>
-      <td>{{ row.date|date:'d/m/Y' }}{% if row.partial_activity %}<span class="cell-note">Ngày bắt đầu/kết thúc hoạt động</span>{% endif %}</td><td>{{ row.check_in|default:'-' }}</td><td>{{ row.check_out|default:'-' }}{% if row.single %}<span class="cell-note">Một lần ghi nhận</span>{% endif %}</td><td>{{ row.count }}</td><td>{{ row.statuses|join:'; ' }}{% if row.corrected %}<span class="cell-note">Đã hiệu chỉnh</span>{% endif %}</td><td>{% if manager_view %}<a href="{{ row.detail_url }}">Chi tiết / hiệu chỉnh</a>{% else %}<a href="{% url 'correction_new' %}?date={{ row.date_iso }}">Đề nghị sửa</a>{% endif %}</td>
+    <thead role="rowgroup"><tr role="row">{% if manager_view %}<th>Nhân viên</th>{% endif %}<th>Ngày công</th><th>Giờ vào</th><th>Giờ ra ước tính</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+    <tbody role="rowgroup">{% for row in page_obj %}<tr role="row">
+      {% if manager_view %}<td role="cell" class="wide"><strong>{{ row.employee.name }}</strong><span class="cell-note">{{ row.employee.id }}</span></td>{% endif %}
+      <td role="cell" class="wide"><strong>{{ row.date|date:'d/m/Y' }}</strong>{% if row.partial_activity %}<span class="cell-note">Ngày bắt đầu hoặc kết thúc hoạt động</span>{% endif %}</td>
+      <td role="cell" data-label="Giờ vào">{{ row.check_in|default:'—' }}</td>
+      <td role="cell" data-label="Giờ ra ước tính">{{ row.check_out|default:'—' }}{% if row.single %}<span class="cell-note">Một lần ghi nhận</span>{% endif %}</td>
+      <td role="cell" class="wide">{% include 'frontend/components/statuses.html' %}{% if row.corrected %}<span class="cell-note">Đã hiệu chỉnh</span>{% endif %}</td>
+      <td role="cell" class="wide">{% if manager_view %}<a class="text-button" href="{{ row.detail_url }}">Chi tiết</a>{% else %}<a class="text-button" href="{% url 'correction_new' %}?date={{ row.date_iso }}">Đề nghị sửa</a>{% endif %}</td>
     </tr>{% endfor %}</tbody>
   {% endif %}
   </table></div>
   {% else %}{% include 'frontend/components/empty.html' %}{% endif %}
   {% include 'frontend/components/pagination.html' %}
 </section></div>
-<div class="context-note"><p>Unknown và bản cũ chưa đồng bộ giờ được giữ trong lịch sử, không tính điểm danh. Giờ ra là ước tính từ lần nhận diện cuối; hiệu chỉnh được lưu riêng cùng lịch sử kiểm toán. Ảnh chỉ dành cho Manager và hết hạn sau 30 ngày từ lúc chụp.</p></div>
 {% endblock %}

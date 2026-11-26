@@ -41,7 +41,7 @@ the entire identity workflow as deferred did not satisfy the approved SRS.
 | C06–C07; p. 34 | Up to 128 metadata-only NVS events; no per-event metadata bound. | New records limited to 20 pending and 512 metadata bytes. Existing pending records are preserved and may drain even above the new limit. **C06 remains unmet:** this is still a legacy NVS metadata queue, not a 20-image PSRAM queue. No image-based acceptance is claimed. |
 
 Implementation locations after the folder refactor:
-`esp32s3-test/main/{face_embedding.cpp,hybrid_match.h,hybrid_recognition.cpp}`,
+`esp32s3-firmware/main/{face_embedding.cpp,hybrid_match.h,hybrid_recognition.cpp}`,
 `host/gallery/`, `host/api/`, `host/viewer/`,
 `web/attendance/{models.py,forms.py,selectors.py,exports.py,views.py}` and migration
 0003. Old Python paths are compatibility adapters. See `docs/REFACTOR.md` for the

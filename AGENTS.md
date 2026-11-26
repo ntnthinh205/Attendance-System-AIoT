@@ -87,11 +87,11 @@ measurements; list anything that remains unverified.
 ## Source map after the folder refactor
 
 Computer-side Python implementations live in `host/api`, `host/gallery` and
-`host/viewer`; `host/paths.py` preserves private data locations. Old Python files
-under `esp32s3-test/` are compatibility adapters only. Keep new logic in `host/`.
-Firmware remains in `esp32s3-test/main/` so existing ESP-IDF build paths and device
-configuration remain valid. Canonical Python/firmware contract tests are in
-`tests/`; native C++ fixtures stay beside the firmware under `esp32s3-test/tests/`.
+`host/viewer`. `host/paths.py` defines the private data paths. Old Python files
+under `esp32s3-firmware/` are compatibility adapters only. Keep new logic in `host/`.
+The ESP32-S3 development firmware lives in `esp32s3-firmware/main/`. Keep its
+existing ESP-IDF target and device configuration. Canonical Python/firmware contract tests are in
+`tests/`; native C++ fixtures stay beside the firmware under `esp32s3-firmware/tests/`.
 Django uses neutral `config/base.py`, real `settings.py` and isolated
 `preview_settings.py`; live settings must not inherit demo credentials/storage.
 Read `docs/CODEBASE.md`, `docs/SETUP.md` and `docs/REFACTOR.md` for module ownership,
