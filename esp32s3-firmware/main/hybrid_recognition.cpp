@@ -5,6 +5,7 @@
 #include "edge_settings.h"
 #include <algorithm>
 #include <atomic>
+#include <cinttypes>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -278,6 +279,7 @@ bool sync_image_event() {
     std::string content_type="multipart/form-data; boundary="+boundary, error;
     char *response=nullptr; int length=0;
     bool ok=request_parts("/api/edge/detections",parts,5,content_type.c_str(),&response,&length,512,error);
+    const int64_t response_us=esp_timer_get_time();
     cJSON *ack=ok ? cJSON_Parse(response):nullptr; free(response);
     const char *ack_id=string_field(ack,"detection_id"), *status=string_field(ack,"status");
     ok=ok && ack_id && !strcmp(ack_id,event.id) && status && !strcmp(status,"committed");
@@ -289,7 +291,12 @@ bool sync_image_event() {
     } else if(error=="none") error="protocol";
     cJSON_Delete(ack);
     set_sync_state(ok ? "none":error,ok ? event.id:"");
-    if(!ok) ESP_LOGW(TAG,"Detection %s retained (%s)",event.id,error.c_str());
+    if(ok) {
+        ESP_LOGI(TAG,"Detection %s committed ack_us=%" PRId64 " pending_ahead=%u",
+                 event.id,response_us-event.created_us,static_cast<unsigned>(event.pending_ahead));
+    } else {
+        ESP_LOGW(TAG,"Detection %s retained (%s)",event.id,error.c_str());
+    }
     return ok;
 }
 void network_worker(void *) {
@@ -315,8 +322,10 @@ void network_worker(void *) {
     }
 }
 std::string save_event(const Result &result,const Input &input) {
-    if(!storage_ready || !events || !image_events.ready() ||
-       image_events.size()+cJSON_GetArraySize(events)>=detection_queue::CAPACITY || input.capture_ms<=0) return "";
+    if(!storage_ready || !events || !image_events.ready() || input.capture_ms<=0) return "";
+    const size_t pending_ahead=image_events.size()+cJSON_GetArraySize(events);
+    if(pending_ahead>=detection_queue::CAPACITY) return "";
+    const int64_t created_us=esp_timer_get_time();
     std::string id=device_id+"-"+boot_id+"-"+std::to_string(++event_counter);
     time_t seconds=input.capture_ms/1000; tm utc={};
     if(!gmtime_r(&seconds,&utc)) return "";
@@ -334,7 +343,8 @@ std::string save_event(const Result &result,const Input &input) {
         cJSON_AddNumberToObject(metadata,"score",result.score) &&
         cJSON_AddStringToObject(metadata,"gallery_revision",result.revision.c_str());
     char *text=built ? cJSON_PrintUnformatted(metadata):nullptr; cJSON_Delete(metadata);
-    bool saved=text && image_events.push(id.c_str(),text,strlen(text),input.jpeg,input.jpeg_size);
+    bool saved=text && image_events.push(id.c_str(),text,strlen(text),input.jpeg,input.jpeg_size,
+                                        created_us,static_cast<uint8_t>(pending_ahead));
     free(text);
     return saved ? id:"";
 }

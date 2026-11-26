@@ -64,6 +64,13 @@ participant identities and images privately under the applicable retention limit
 
 ## 5. Verify the deployed pipeline and website
 
+Use the Edge's `Detection … committed ack_us=… pending_ahead=…` serial
+line for AT06 and AT07. It measures from record creation to receipt of the
+successful response on the Edge's monotonic clock, including any retries,
+and is emitted after the matching commit ACK releases the record. Use
+`pending_ahead=0` for the no-backlog AT06 run. Match each ID against its
+server row and JPEG. Retain the serial logs privately.
+
 | Test | Required evidence |
 |---|---|
 | AT06 | Confirm genuine board-to-server-to-website delivery across networks. With uplink ≥1 Mbit/s, RTT ≤150 ms, RSSI ≥−65 dBm and no starting backlog, capture ≥100 real detection IDs with their JPEGs. Measure elapsed time on the Edge from creation to commit ACK. Each must be ≤5 s. |
