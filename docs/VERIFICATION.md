@@ -13,6 +13,11 @@
   reported connection/header timeouts from TLS errors. The simulated camera
   viewer distinguishes TLS errors from ordinary retry status. Real-board fault
   injection and recovery remain pending.
+- N12/N15/N20, C17, AT10/AT11. The S3 firmware enables mbedTLS certificate
+  date checks and starts SNTP after Wi-Fi receives an IP. HTTPS requests
+  wait for a usable clock. The 320 px browser test exercises the missing-clock
+  warning and its transition to a saved event with simulated device input.
+  Cold boot and expired-certificate rejection still need a physical-board run.
 - AT08. Isolated PostgreSQL and private image storage exercised 100 identical
   retries after a committed response was discarded by the test. One original
   event, JPEG and attendance count remained. Conflicting JPEG contents and

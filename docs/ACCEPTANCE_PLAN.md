@@ -75,8 +75,10 @@ server row and JPEG. Retain the serial logs privately.
 | AT14 | Verify capture-based image access cutoff and scheduled deletion, preserved metadata and correct end-user/diagnostic status. Confirm responses and logs contain no credential or biometric template leaks. |
 
 For AT10, use a test device and isolated server data. Keep the camera and local
-network running. Exercise DNS failure, a server that delays response headers,
-an untrusted certificate or wrong hostname, and HTTP 4xx/5xx one at a time.
+network running. On cold boot, withhold SNTP and confirm the missing-clock
+message, then restore SNTP and confirm synchronization resumes. Exercise DNS
+failure, a server that delays response headers, an expired or untrusted
+certificate, a wrong hostname, and HTTP 4xx/5xx one at a time.
 For each case, record the sanitized error, the local status and the pending
 count. Restore the endpoint with a trusted certificate, then compare the queued
 IDs to the committed rows and JPEGs and check that each exact ACK clears its record.

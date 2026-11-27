@@ -151,10 +151,10 @@ def camera_workflow(browser):
     draw.ellipse((132, 46, 188, 108), fill='#9ed6c4')
     draw.rounded_rectangle((108, 120, 212, 181), radius=25, fill='#9ed6c4')
     sample.save(frame)
-    device = {'wifi': True, 'clock_ready': True, 'pending_events': 1, 'mode': 'attendance', 'local_ip': '192.0.2.10'}
+    device = {'wifi': True, 'clock_ready': False, 'pending_events': 0, 'mode': 'attendance', 'local_ip': '192.0.2.10'}
     quality = {'accepted': True, 'status': 'accepted'}
     result = {'source': 'edge', 'status': 'matched', 'name': 'Lê Minh An', 'id': 'NV-101',
-              'event_status': 'saved', 'event_id': 'review-1'}
+              'event_status': 'clock_unready', 'event_id': ''}
     status = {'age': .1, 'face_age': .1, 'device': device, 'face': {'quality': quality}, 'recognition': result}
 
     def respond(route):
@@ -167,6 +167,11 @@ def camera_workflow(browser):
 
     page.route(origin + '/**', respond)
     page.goto(origin)
+    expect(page.locator('#recognition')).to_have_text('Lê Minh An')
+    expect(page.locator('#device')).to_have_text('Chưa có giờ chính xác để lưu.')
+    capture(page, 'camera-09-cho-dong-bo-gio')
+    device.update(clock_ready=True, pending_events=1)
+    result.update(event_status='saved', event_id='review-1')
     expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
     capture(page, 'camera-01-nhan-dien')
     result.update(event_status='none', event_id='')

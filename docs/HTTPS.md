@@ -45,8 +45,10 @@ for a certificate chaining to the ESP-IDF public root bundle. Only public CA
 certificates are embedded; never use a private key file. The firmware verifies
 the certificate chain and URL hostname/IP, with redirects disabled. Using a
 different IP requires a certificate containing that IP and a rebuilt board URL.
-The device also needs real calendar time (normally SNTP) for certificate validity;
-clock/TLS failure keeps events pending and must never be fixed by disabling checks.
+On cold boot the device starts SNTP when Wi-Fi gets an IP. Provide network access
+to `pool.ntp.org` so the firmware can verify certificate validity dates before
+its first HTTPS request. Until it has a usable clock, the camera can recognize
+faces and shows that it cannot save new events. Existing events stay pending.
 
 After applying the canonical migrations/provisioning and exporting the gallery,
 build the updated firmware and run each program in a separate terminal:

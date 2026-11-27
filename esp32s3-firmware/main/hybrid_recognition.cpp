@@ -20,8 +20,8 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_random.h"
-#include "esp_sntp.h"
 #include "esp_timer.h"
 #include "esp_tls_errors.h"
 #include "esp_wifi.h"
@@ -32,6 +32,10 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+
+#ifndef CONFIG_MBEDTLS_HAVE_TIME_DATE
+#error "Edge TLS requires certificate validity-date verification"
+#endif
 
 extern const uint8_t initial_gallery_start[] asm("_binary_edge_gallery_bin_start");
 extern const uint8_t initial_gallery_end[] asm("_binary_edge_gallery_bin_end");
@@ -51,11 +55,13 @@ detection_queue::Queue image_events;
 std::string last_sync_error="none", last_ack_id;
 int64_t last_capture_latency_us=0;
 bool wifi_ready = false;
+bool sntp_ready = false;
 portMUX_TYPE wifi_lock = portMUX_INITIALIZER_UNLOCKED;
 std::string device_id, boot_id;
 uint32_t event_counter = 0;
 
 bool connected() { portENTER_CRITICAL(&wifi_lock); bool value=wifi_ready; portEXIT_CRITICAL(&wifi_lock); return value; }
+bool clock_ready() { return time(nullptr)>1700000000; }
 void network_event(void *, esp_event_base_t base, int32_t id, void *) {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) esp_wifi_connect();
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -63,6 +69,8 @@ void network_event(void *, esp_event_base_t base, int32_t id, void *) {
         esp_wifi_connect();
     }
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        if (sntp_ready && esp_netif_sntp_start()!=ESP_OK)
+            ESP_LOGW(TAG,"Unable to start clock synchronization");
         portENTER_CRITICAL(&wifi_lock); wifi_ready=true; portEXIT_CRITICAL(&wifi_lock);
         ESP_LOGI(TAG, "Wi-Fi connected");
     }
@@ -81,10 +89,12 @@ void start_wifi() {
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &station);
+    esp_sntp_config_t clock_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    clock_config.start=false;
+    clock_config.wait_for_sync=false;
+    sntp_ready=esp_netif_sntp_init(&clock_config)==ESP_OK;
+    if (!sntp_ready) ESP_LOGE(TAG,"Unable to initialize clock synchronization");
     esp_wifi_start();
-    esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, "pool.ntp.org");
-    esp_sntp_init();
 }
 
 bool complete_gallery(const uint8_t *data, size_t length) {
@@ -135,6 +145,7 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     error="connection";
     if (!connected() || !EDGE_SERVER_URL[0] || !EDGE_API_TOKEN[0]) return false;
     std::string url=std::string(EDGE_SERVER_URL)+path;
+    if (url.rfind("https://",0)==0 && !clock_ready()) { error="clock_unready"; return false; }
     esp_http_client_config_t config={}; config.url=url.c_str(); config.timeout_ms=1500;
     if(EDGE_SERVER_CA_PEM[0]) config.cert_pem=EDGE_SERVER_CA_PEM;
     else config.crt_bundle_attach=esp_crt_bundle_attach;
@@ -315,7 +326,7 @@ void network_worker(void *) {
     while(true) {
         int64_t now=esp_timer_get_time();
         if(connected()) {
-            if(time(nullptr)<=1700000000 && now>=clock_at) { clock_at=now+5000000; sync_time(); }
+            if(!clock_ready() && now>=clock_at) { clock_at=now+5000000; sync_time(); }
             xSemaphoreTake(state_mutex,portMAX_DELAY);
             int legacy=events ? cJSON_GetArraySize(events):0;
             bool pending=legacy>0 || image_events.size()>0;
@@ -368,7 +379,7 @@ void emit_device_status() {
     if(output) {
         cJSON_AddStringToObject(output,"device_id",device_id.c_str());
         cJSON_AddBoolToObject(output,"wifi",connected());
-        cJSON_AddBoolToObject(output,"clock_ready",time(nullptr)>1700000000);
+        cJSON_AddBoolToObject(output,"clock_ready",clock_ready());
         cJSON_AddBoolToObject(output,"storage_ready",storage_ready && events && image_events.ready());
         cJSON_AddStringToObject(output,"mode",local_manager::mode());
         esp_netif_ip_info_t info={};
