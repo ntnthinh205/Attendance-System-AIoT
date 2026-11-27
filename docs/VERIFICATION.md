@@ -31,6 +31,11 @@
   retries after a committed response was discarded by the test. One original
   event, JPEG and attendance count remained. Conflicting JPEG contents and
   invalid metadata never returned a successful ACK.
+- U004/F08–F09/N12/C14, AT09. The upload API and live attendance page
+  verified separate UTC+07:00 dates across midnight, out-of-order arrivals,
+  exact 08:30/17:30 boundaries, simultaneous late and early statuses, one
+  observation, and absence only after shift end on a workday. Unknown stayed
+  out of attendance, and the page identified checkout as estimated.
 - AT12. Isolated Django routes executed 20 Manager decisions/edit attempts
   across five dates. Successful approvals and direct edits had before/after
   values, Manager, timestamp, source and reason. Rejections and injected audit
@@ -62,9 +67,32 @@
   across rejection and wraparound. Timing and backlog limits still require
   the classic board under the documented network and workload conditions.
 
-Host/native (24), Django attendance (37), preview (16) and the loopback
+Host/native (24), Django attendance (38), preview (16) and the loopback
 Chromium device checks passed. These runs use synthetic data. No ESP32 serial
 device was present for the hardware acceptance runs.
+
+## Acceptance evidence by test
+
+The approved report still specifies classic ESP32-CAM. The repository currently
+maintains ESP32-S3. The table records what is verified and what needs evidence for
+final acceptance under the [acceptance plan](ACCEPTANCE_PLAN.md).
+
+| Test | Evidence available | Remaining for final acceptance |
+|---|---|---|
+| AT01 | Native presence/quality tests and simulated viewer states | Real camera input, continuous presence and rearm |
+| AT02 | Native matching and gallery tests | Locked model and measured recognition accuracy and latency on the approved board |
+| AT03 | Isolated Manager API and simulated Add/Edit/Delete | Device capture, cache application and recovery after an interrupted update |
+| AT04 | Isolated session/role checks and simulated mode transitions | Real face authentication, paused attendance, delete reauthentication and idle expiry |
+| AT05 | S3 app partition fit and bounded queue tests | Approved board build, simultaneous workload resource measurements and eight-hour run |
+| AT06 | Edge ACK timing instrumentation and isolated JPEG commit tests | Real WAN delivery, 100 no-backlog ACK timings and rendered attendance |
+| AT07 | Native 20-record queue and simulated full-queue feedback | Physical offline run and exact recovery of all 20 events within 120 seconds |
+| AT08 | Isolated 100-retry, lost-ACK and invalid-payload tests | — |
+| AT09 | Isolated upload-to-page date, time and attendance tests | — |
+| AT10 | S3 diagnostic build and simulated error/clock feedback | Physical DNS, timeout, TLS and HTTP fault recovery while recognition continues |
+| AT11 | Isolated HTTPS launcher, role, password and private-image checks | Target deployment HTTPS and physical Edge TLS |
+| AT12 | Isolated 20-action audit and rollback checks | — |
+| AT13 | Isolated UTF-8 CSV and live page filter comparisons | — |
+| AT14 | Isolated running retention watcher and simulated status checks | Verify installed retention, image cutoff and diagnostics in the target deployment |
 
 ## Earlier S3 deployment evidence
 
@@ -72,7 +100,7 @@ Recorded 10 November 2026 (Asia/Ho_Chi_Minh). Baseline: SRS v1.2 in
 `web/Report.pdf` and `AGENTS.md`. This records measured checks, not a waiver of
 missing acceptance gates. Synthetic inputs were used only in isolated tests.
 
-## Automated results
+### Automated results
 
 | Check | Result and scope |
 |---|---|
@@ -110,7 +138,7 @@ it at production for convenience. The verification run created a uniquely named
 temporary database, migrated it, ran the single contract, and removed only that
 database afterward.
 
-## Running server state
+### Server state at that run
 
 The existing PostgreSQL volume was restarted and retains its data. Additive
 migrations 0001–0006 are installed. Canonical import preserves the two enrolled
@@ -131,7 +159,7 @@ restored and its CA-verified health check passes. Root cause is not yet proven;
 certificate verification was never disabled. Native USB diagnostics are needed to
 read clock/heap/queue/TLS status without resetting potentially pending records.
 
-## Remaining live and hardware gates
+### Deployment milestones and remaining checks
 
 1. **Completed:** serial access granted; chip verified as ESP32-S3 revision 0.2,
    MAC `90:70:69:06:ff:34`, reported embedded PSRAM 8 MB. Actual partition table
@@ -141,8 +169,8 @@ read clock/heap/queue/TLS status without resetting potentially pending records.
    hash. No bootloader/partition-table write or NVS erase. Firmware boots, joins
    the current Wi-Fi, and serves its new local page at `http://192.168.100.4/`.
    Its ARP MAC matches the verified device. This is not yet a confirmed HTTPS
-   upload: no new image records are present. Live diagnostics use the native USB
-   connector; the currently connected QinHeng UART adapter exposes ROM boot logs.
+   upload: no new image records were present. Live diagnostics use the native USB
+   connector. The QinHeng UART adapter used at the time exposed ROM boot logs.
 3. **Completed:** the user selected `quyennr`; its dedicated `boss` account is
    created and linked with no staff/superuser privilege. A strong generated initial
    password is retained in the encrypted desktop keyring under

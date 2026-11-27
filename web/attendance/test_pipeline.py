@@ -1,7 +1,7 @@
 """Synthetic JPEG -> real isolated PostgreSQL -> authorized live website contracts."""
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 import hashlib
 from io import BytesIO, StringIO
 import json
@@ -224,6 +224,49 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(record.detection_count,3)
         self.assertEqual(AuditHistory.objects.count(),1)
         self.assertEqual(Event.objects.count(),3)
+
+    def test_attendance_uses_capture_day_and_shift_boundaries(self):
+        sunday = self.day - timedelta(days=1)
+        tuesday = self.day + timedelta(days=1)
+        wednesday = self.day + timedelta(days=2)
+        thursday = self.day + timedelta(days=3)
+        saturday = self.day + timedelta(days=5)
+        captures = [
+            ('after-midnight', self.day, time(0, 1)),
+            ('before-midnight', sunday, time(23, 59)),
+            ('shift-end', tuesday, time(17, 30)),
+            ('shift-start', tuesday, time(8, 30)),
+            ('single', wednesday, time(9, 1)),
+        ]
+        for event_id, day, hour in captures:
+            timestamp = datetime.combine(day, hour, LOCAL_TZ).astimezone(UTC)
+            self.assertEqual(self.send(self.metadata(detection_id=event_id, detected_at=timestamp.isoformat())).status_code,
+                             201)
+        unknown = self.metadata(detection_id='unknown-later', employee_id=None, result='Unknown',
+                                detected_at=datetime.combine(wednesday, time(18), LOCAL_TZ).isoformat())
+        self.assertEqual(self.send(unknown).status_code, 201)
+        self.assertEqual(Attendance.objects.count(), 4)
+
+        filters = dict(self.filters, **{'from': sunday.isoformat(), 'to': saturday.isoformat()})
+        with patch('attendance.selectors.timezone.now', return_value=datetime.combine(saturday, time(18), LOCAL_TZ)):
+            page = self.client.get('/manager/attendance/', filters)
+        self.assertContains(page, 'Giờ ra ước tính')
+        self.assertContains(page, 'Một lần ghi nhận')
+        rows = {row['date']: row for row in page.context['page_obj']}
+        self.assertEqual((rows[sunday]['check_in'], rows[sunday]['check_out']), ('23:59:00', '23:59:00'))
+        self.assertEqual((rows[self.day]['check_in'], rows[self.day]['check_out']), ('00:01:00', '00:01:00'))
+        self.assertEqual((rows[tuesday]['check_in'], rows[tuesday]['check_out']), ('08:30:00', '17:30:00'))
+        self.assertEqual(rows[tuesday]['statuses'], ['Đúng giờ'])
+        self.assertEqual((rows[wednesday]['check_in'], rows[wednesday]['check_out']), ('09:01:00', '09:01:00'))
+        self.assertTrue(rows[wednesday]['single'])
+        self.assertEqual(rows[wednesday]['statuses'], ['Đi muộn', 'Về sớm ước tính'])
+        self.assertEqual(rows[thursday]['statuses'], ['Vắng mặt'])
+        self.assertEqual(rows[saturday]['statuses'], ['Không phải ngày làm việc'])
+
+        with patch('attendance.selectors.timezone.now', return_value=datetime.combine(thursday, time(17, 29), LOCAL_TZ)):
+            thursday_page = self.client.get('/manager/attendance/', dict(filters, **{'to': thursday.isoformat()}))
+        thursday_row = next(row for row in thursday_page.context['page_obj'] if row['date'] == thursday)
+        self.assertEqual(thursday_row['statuses'], ['Chưa ghi nhận'])
 
     def test_unknown_device_auth_invalid_metadata_and_bad_images(self):
         self.assertEqual(self.send(headers={}).status_code,401)

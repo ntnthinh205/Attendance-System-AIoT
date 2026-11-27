@@ -51,3 +51,6 @@ The approved [requirements](web/Report.pdf) require classic ESP32-CAM hardware
 acceptance.
 See the [acceptance plan](docs/ACCEPTANCE_PLAN.md), [verification record](docs/VERIFICATION.md)
 and [code map](docs/CODEBASE.md).
+
+For review, open the [screen gallery](docs/ui-review/index.html) and the
+[SRS workflow diagrams](docs/srs-screen-review/index.html#flows).
