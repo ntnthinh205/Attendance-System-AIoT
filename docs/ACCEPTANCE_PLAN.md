@@ -35,8 +35,10 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
 ## 3. Firmware scope and acceptance evidence
 
 Continue firmware development in `esp32s3-firmware/`. The approved SRS still
-specifies classic ESP32-CAM as the acceptance board (C01/C18). Baseline board
-compatibility, model validation and the hardware tests below remain open.
+specifies classic ESP32-CAM as the acceptance board (C01/C18, printed pp. 34–35).
+S3 builds and tests can support development. Final hardware acceptance needs an
+approved revision of the board requirements or verified evidence from the
+specified board. Record the applicable SRS version before running the final tests.
 
 ## 4. Measure recognition, maintenance and endurance on the baseline board
 
@@ -71,6 +73,13 @@ server row and JPEG. Retain the serial logs privately.
 | AT12 | Record ≥20 approvals, rejections, edits and injected transaction failures. Verify audit fields, atomic rollback, immutable originals and approved values after late delivery. |
 | AT13 | Compare UTF-8 CSV with the exact filters and effective attendance shown in the UI. Exercise invalid ranges, simultaneous labels, unauthorized requests and empty results. |
 | AT14 | Verify capture-based image access cutoff and scheduled deletion, preserved metadata and correct end-user/diagnostic status. Confirm responses and logs contain no credential or biometric template leaks. |
+
+For AT10, use a test device and isolated server data. Keep the camera and local
+network running. Exercise DNS failure, a server that delays response headers,
+an untrusted certificate or wrong hostname, and HTTP 4xx/5xx one at a time.
+For each case, record the sanitized error, the local status and the pending
+count. Restore the endpoint with a trusted certificate, then compare the queued
+IDs to the committed rows and JPEGs and check that each exact ACK clears its record.
 
 ## 6. Final acceptance, handoff and shutdown
 

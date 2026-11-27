@@ -27,9 +27,9 @@ device’s face-authenticated local page.
    ```
 
 4. Follow the [one-time enrollment and Manager setup](docs/SETUP.md#4-start-the-database-and-apply-schema-changes).
-   Export the canonical gallery before building the S3 development firmware with
-   `./run-local.sh firmware build`. Keep the existing gallery and private settings
-   when updating an established installation.
+   To build the device firmware, install the [ESP-IDF 6.1 tools for ESP32-S3](docs/SETUP.md#6-build-the-retained-s3-development-firmware),
+   export the canonical gallery, then run `./run-local.sh firmware build`.
+   Keep the existing gallery and private settings when updating an installation.
 
 ## Run
 

@@ -20,7 +20,7 @@ if(NOT HYBRID_RESULT EQUAL 0)
 endif()
 idf_component_register(
     SRCS "app_main.c" "camera_stream.c" "face_embedding.cpp" "hybrid_recognition.cpp" "local_manager.cpp"
-    PRIV_REQUIRES esp_timer esp_driver_usb_serial_jtag mbedtls esp_psram vfs
+    PRIV_REQUIRES esp_timer esp_driver_usb_serial_jtag mbedtls esp-tls esp_psram vfs
                   esp_wifi esp_event esp_netif esp_http_client esp_http_server nvs_flash espressif__cjson lwip esp_hw_support
     INCLUDE_DIRS "." "${HYBRID_GENERATED}"
     EMBED_FILES "${HYBRID_GENERATED}/edge_gallery.bin" "local_manager.html"

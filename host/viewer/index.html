@@ -138,6 +138,9 @@ function update(s) {
   } else if (['auth', 'data', 'id_conflict'].includes(device?.last_sync_error)) {
     sync = 'Máy chủ từ chối đồng bộ. Bản ghi vẫn được giữ trên thiết bị.';
     tone = 'error';
+  } else if (device?.last_sync_error === 'tls') {
+    sync = 'Kết nối an toàn gặp lỗi. Các lượt chờ đồng bộ vẫn được giữ.';
+    tone = 'error';
   } else if (device?.last_sync_error && device.last_sync_error !== 'none') {
     sync = 'Chưa đồng bộ được. Thiết bị sẽ gửi lại.';
     tone = 'warning';

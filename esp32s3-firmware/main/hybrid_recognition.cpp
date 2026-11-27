@@ -23,6 +23,7 @@
 #include "esp_random.h"
 #include "esp_sntp.h"
 #include "esp_timer.h"
+#include "esp_tls_errors.h"
 #include "esp_wifi.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -145,12 +146,14 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if (content_type) esp_http_client_set_header(client,"Content-Type",content_type);
     esp_http_client_set_method(client,count ? HTTP_METHOD_POST:HTTP_METHOD_GET);
     size_t total=0; for(size_t i=0;i<count;++i) total+=parts[i].size;
-    bool ok=total<=65536 && esp_http_client_open(client,total)==ESP_OK;
+    esp_err_t opened=total<=65536 ? esp_http_client_open(client,total):ESP_ERR_INVALID_SIZE;
+    bool ok=opened==ESP_OK;
+    bool timed_out=opened==ESP_ERR_HTTP_CONNECTING || opened==ESP_ERR_HTTP_EAGAIN;
     int64_t deadline=esp_timer_get_time()+3000000;
     for(size_t i=0;ok && i<count;++i) {
         size_t sent=0;
         while(sent<parts[i].size) {
-            if(esp_timer_get_time()>deadline) { ok=false; break; }
+            if(esp_timer_get_time()>deadline) { timed_out=true; ok=false; break; }
             int written=esp_http_client_write(client,reinterpret_cast<const char *>(parts[i].data+sent),parts[i].size-sent);
             if(written<=0) { ok=false; break; }
             sent+=written;
@@ -159,7 +162,10 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if(ok) {
         int64_t expected=esp_http_client_fetch_headers(client);
         int status=esp_http_client_get_status_code(client);
-        if((status==200 || status==201) && expected>=0 && static_cast<size_t>(expected)<=limit) {
+        if(expected<0) {
+            timed_out=expected==-ESP_ERR_HTTP_EAGAIN;
+            ok=false;
+        } else if((status==200 || status==201) && static_cast<size_t>(expected)<=limit) {
             auto *buffer=static_cast<char *>(heap_caps_malloc(expected+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if(buffer) {
                 int received=esp_http_client_read_response(client,buffer,expected);
@@ -177,7 +183,12 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if(!ok && error=="connection") {
         int tls_code=0,tls_flags=0;
         esp_err_t tls_error=esp_http_client_get_and_clear_last_tls_error(client,&tls_code,&tls_flags);
-        if(url.rfind("https://",0)==0 && (tls_error!=ESP_OK || tls_code || tls_flags)) error="tls";
+        if(tls_error==ESP_ERR_ESP_TLS_CANNOT_RESOLVE_HOSTNAME) error="dns";
+        else if(timed_out || tls_error==ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT ||
+                tls_error==ESP_ERR_ESP_TLS_SERVER_HANDSHAKE_TIMEOUT) error="timeout";
+        else if(url.rfind("https://",0)==0 &&
+                (tls_code || tls_flags || (tls_error>=ESP_ERR_MBEDTLS_CERT_PARTLY_OK &&
+                 tls_error<=ESP_ERR_MBEDTLS_SSL_READ_FAILED))) error="tls";
         ESP_LOGW(TAG,"Request %s failed (%s)",path,error.c_str());
     }
     esp_http_client_close(client); esp_http_client_cleanup(client);
