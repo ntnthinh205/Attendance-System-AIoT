@@ -298,6 +298,22 @@ esp_err_t command(httpd_req_t *request) {
     if(applying) {
         cache_applied=applied;
         message=applied ? "Thiết bị đã cập nhật.":"Máy chủ đã lưu. Thiết bị chưa cập nhật. Hãy đồng bộ lại.";
+    } else if(action=="start" || action=="delete_begin") {
+        const char *challenge=field(reply,"challenge");
+        if(challenge && *challenge && !rejected) {
+            nonce=challenge; capture_after=now; clear_capture(); message.clear();
+        } else {
+            bool session_rejected=rejected && !strcmp(rejected,"auth");
+            const char *reason=session_rejected ? "Hãy xác thực lại khuôn mặt quản lý.":
+                rejected ? "Máy chủ từ chối yêu cầu. Hãy kiểm tra danh sách và thử lại.":
+                "Chưa thể bắt đầu xác thực. Hãy thử lại.";
+            if(action=="start" || session_rejected) close_mode(now,reason);
+            else {
+                current=Mode::manager;
+                target_id.clear(); target_version=0;
+                message=reason;
+            }
+        }
     } else if(rejected) {
         if(path && !strcmp(path,"/v2/manager/change")) {
             cJSON_Delete(pending_change); pending_change=nullptr;
@@ -307,9 +323,6 @@ esp_err_t command(httpd_req_t *request) {
                   "Máy chủ từ chối yêu cầu. Hãy kiểm tra thông tin đã nhập.";
     } else if(!reply) {
         message="Máy chủ chưa phản hồi. Hãy thử lại.";
-    } else if(action=="start" || action=="delete_begin") {
-        const char *challenge=field(reply,"challenge");
-        if(challenge) { nonce=challenge; capture_after=now; clear_capture(); message=""; }
     } else if(action=="verify") {
         const char *token=field(reply,"session_token"), *proof=field(reply,"delete_proof");
         if(token) session_token=token;

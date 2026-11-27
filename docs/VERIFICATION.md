@@ -2,6 +2,11 @@
 
 ## Acceptance software checks
 
+- U007/F03/N16/C12, AT04. A failed request for a face-authentication challenge
+  returns the local device to attendance after a login attempt, or to its
+  Manager roster after a failed delete attempt with a usable session.
+  The simulated 360 px browser test checks both recovery paths and retries.
+  A physical device is needed to verify capture and attendance at mode boundaries.
 - AT01/AT07/AT10/AT14, F02 and N20. The USB viewer retains a save or
   failure outcome between same-identity serial frames and clears it on
   identity change. Synthetic serial and Chromium checks also cover invalid

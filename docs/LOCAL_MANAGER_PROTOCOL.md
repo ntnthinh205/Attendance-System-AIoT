@@ -8,6 +8,7 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
 
 1. `POST /v2/manager/challenge`: `device_id`, `purpose: login`. The Edge must pause
    attendance before authentication. Server returns a random 30-second challenge.
+   A failed request returns the device to attendance so the Manager can retry.
 2. Capture a fresh, valid face locally. Match against the complete canonical cache.
    Only a Manager result may call `/v2/manager/authenticate`, supplying the challenge,
    `employee_id`, `employee_version`, `template_version`, and `gallery_revision`.
@@ -27,8 +28,10 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
    without partial employee/template/account commits. Previous templates remain
    archived. The actor cannot delete or demote their own session identity.
 5. Delete requires an explicit confirmation, then a new `purpose: delete`
-   challenge including the session, `target_id` and `target_version`. The same
-   Manager presents a fresh face. Authenticate with the challenge, current versions,
+   challenge including the session, `target_id` and `target_version`. A failed
+   request returns to the roster, or to attendance if the server rejects the
+   session. The same Manager presents a fresh face. Authenticate with the
+   challenge, current versions,
    gallery revision and existing session token to receive a short-lived
    `delete_proof`. Change with `action: delete`, `confirmed: true`, that proof and
    the exact target/version. The proof is consumed in the transaction. Employee,

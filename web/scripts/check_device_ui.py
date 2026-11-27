@@ -26,6 +26,8 @@ def local_workflow(browser):
     roster = [employee]
     changes = []
     errors = []
+    failed_challenges = set()
+    retry_message = 'Chưa thể bắt đầu xác thực. Hãy thử lại.'
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('dialog', lambda dialog: dialog.accept())
 
@@ -39,6 +41,10 @@ def local_workflow(browser):
         action = fields['action']
         assert route.request.headers['x-local-control'] == '1'
         extra = {}
+        if action in ('start', 'delete_begin') and action not in failed_challenges:
+            failed_challenges.add(action)
+            board.update(face_ready=False, message=retry_message)
+            return route.fulfill(json=board)
         if action == 'start':
             board.update(mode='authenticating', idle_seconds_left=24, face_ready=False, message='')
         elif action == 'verify':
@@ -84,6 +90,10 @@ def local_workflow(browser):
     expect(page.locator('#start')).to_be_enabled()
     capture(page, 'thiet-bi-01-diem-danh')
     page.locator('#start').click()
+    expect(page.locator('#message')).to_have_text(retry_message)
+    expect(page.locator('#verify')).to_be_hidden()
+    expect(page.locator('#start')).to_be_enabled()
+    page.locator('#start').click()
     expect(page.locator('#verify')).to_be_disabled()
     capture(page, 'thiet-bi-02-xac-thuc')
     board['face_ready'] = True
@@ -125,7 +135,12 @@ def local_workflow(browser):
     assert 'password' not in changes[1]
     capture(page, 'thiet-bi-06-sua-nhan-vien')
     page.locator('#cancel').click()
-    page.locator('#roster').get_by_role('button', name='Ngừng hoạt động').first.click()
+    delete_employee = page.locator('#roster').get_by_role('button', name='Ngừng hoạt động').first
+    delete_employee.click()
+    expect(page.locator('#message')).to_have_text(retry_message)
+    expect(page.locator('#remove')).to_be_hidden()
+    expect(delete_employee).to_be_enabled()
+    delete_employee.click()
     expect(page.locator('#mode')).to_have_text('Xác thực lại')
     expect(page.locator('#remove')).to_be_hidden()
     board['face_ready'] = True
