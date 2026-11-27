@@ -112,7 +112,7 @@ function update(s) {
     const key = matched ? recognition.id || recognition.name : 'unknown';
     const status = recognition.event_status;
     const id = recognition.event_id;
-    if (latest?.key !== key || (['saved','storage_error','clock_unready'].includes(status) &&
+    if (latest?.key !== key || (['saved','queue_full','storage_error','clock_unready'].includes(status) &&
         (latest.id !== id || latest.status !== status))) {
       latest = {key, id, status, acknowledged:false};
     }
@@ -121,7 +121,10 @@ function update(s) {
   let sync = '';
   let tone = 'normal';
   const pending = device?.pending_events ?? recognition?.pending_events;
-  if (latest?.status === 'storage_error') {
+  if (latest?.status === 'queue_full') {
+    sync = 'Hàng đợi đã đầy. Chưa lưu lượt nhận diện mới.';
+    tone = 'error';
+  } else if (latest?.status === 'storage_error') {
     sync = 'Không lưu được lượt nhận diện.';
     tone = 'error';
   } else if (latest?.status === 'clock_unready' || device?.clock_ready === false) {

@@ -321,10 +321,13 @@ void network_worker(void *) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
-std::string save_event(const Result &result,const Input &input) {
+std::string save_event(const Result &result,const Input &input,const char *&status) {
     if(!storage_ready || !events || !image_events.ready() || input.capture_ms<=0) return "";
     const size_t pending_ahead=image_events.size()+cJSON_GetArraySize(events);
-    if(pending_ahead>=detection_queue::CAPACITY) return "";
+    if(pending_ahead>=detection_queue::CAPACITY) {
+        status="queue_full";
+        return "";
+    }
     const int64_t created_us=esp_timer_get_time();
     std::string id=device_id+"-"+boot_id+"-"+std::to_string(++event_counter);
     time_t seconds=input.capture_ms/1000; tm utc={};
@@ -395,7 +398,8 @@ void worker(void *) {
             Result result;
             xSemaphoreTake(state_mutex,portMAX_DELAY);
             if (input.valid && now-input.captured<3000000) result=edge_match(input,gallery);
-            std::string event_id, event_status="none";
+            std::string event_id;
+            const char *event_status="none";
             now=esp_timer_get_time();
             if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); input.no_face=false; input.valid=false; }
             bool paused=local_manager::observe(input,result,now);
@@ -403,8 +407,12 @@ void worker(void *) {
             if (!paused && presence.observe(result,input.no_face,now)) {
                 if (input.capture_ms<=0) event_status="clock_unready";
                 else {
-                    event_id=save_event(result,input); event_status=event_id.empty() ? "storage_error":"saved";
-                    if (!event_id.empty()) presence.committed();
+                    event_status="storage_error";
+                    event_id=save_event(result,input,event_status);
+                    if (!event_id.empty()) {
+                        event_status="saved";
+                        presence.committed();
+                    }
                 }
             }
             unsigned samples=gallery ? reinterpret_cast<Header *>(gallery)->count:0;
@@ -419,7 +427,7 @@ void worker(void *) {
             cJSON_AddBoolToObject(output,"storage_ready",storage_ready);
             cJSON_AddNumberToObject(output,"gallery_samples",samples);
             cJSON_AddBoolToObject(output,"wifi",connected()); cJSON_AddNumberToObject(output,"pending_events",pending);
-            cJSON_AddStringToObject(output,"event_status",event_status.c_str()); cJSON_AddStringToObject(output,"event_id",event_id.c_str());
+            cJSON_AddStringToObject(output,"event_status",event_status); cJSON_AddStringToObject(output,"event_id",event_id.c_str());
             char *text=cJSON_PrintUnformatted(output); cJSON_Delete(output);
             if (text) { flockfile(stdout); printf("\n@MATCH:%s\n",text); fflush(stdout); funlockfile(stdout); free(text); }
         }

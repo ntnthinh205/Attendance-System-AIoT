@@ -6,6 +6,9 @@
   failure outcome between same-identity serial frames and clears it on
   identity change. Synthetic serial and Chromium checks also cover invalid
   or stale input, immediate attendance pause, exact ACK and server rejection.
+- C07/N20, AT07/AT14. The ESP32-S3 reports a full offline queue as a distinct
+  save failure. The native queue test verifies capacity and record preservation,
+  and the 320 px Chromium test verifies that the message persists between frames.
 - AT08. Isolated PostgreSQL and private image storage exercised 100 identical
   retries after a committed response was discarded by the test. One original
   event, JPEG and attendance count remained. Conflicting JPEG contents and

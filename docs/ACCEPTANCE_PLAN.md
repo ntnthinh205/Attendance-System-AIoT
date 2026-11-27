@@ -32,34 +32,11 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
   at the deadline, file deletion and preserved metadata. Keep image reads
   Manager-only and verify that diagnostics contain no credentials or templates.
 
-## 3. Implement the classic ESP32-CAM target
+## 3. Firmware scope and acceptance evidence
 
-The current ESP-WHO branch excludes classic ESP32. The first port candidate
-is the official [ESP-WHO v1.1 branch](https://github.com/espressif/esp-who/tree/205da6d3193989794a68c49f0b7dcf524bff5a74)
-with its pinned [ESP-DL revision](https://github.com/espressif/esp-dl/tree/78a81eb0a20c19ff2ad982850082784eba7594e1).
-That ESP-DL tree contains classic-target detector and MobileFaceNet libraries
-under `lib/esp32/`. The ESP-WHO branch describes an ESP32-based ESP-EYE board
-and ESP-IDF v5.0. Start with a clean classic-target link and verify the actual
-ESP32-CAM pin map, sensor and partition capacity. Determine the extractor's
-model identity and feature format before enabling its gallery.
-
-- Identify the actual classic ESP32-CAM module, sensor, Flash, PSRAM and pin
-  map. Record the tested toolchain, component/model licenses and versions,
-  and app partition capacity. Keep the existing S3 development target intact.
-- Select and benchmark an ESP32-compatible detector and embedding model.
-  Integrate the quality gate, on-device matching and compatible versioned
-  gallery format. Reject incomplete or incompatible snapshots. Keep network
-  work asynchronous and use measured memory and timing for model selection.
-- Where the candidate produces a different embedding model or shape, assign
-  it an explicit model identity and enroll a compatible gallery. Keep existing
-  S3 templates archived and test the rejection of cross-model snapshots.
-- Confirm camera, JPEG, PSRAM buffer ownership, local Manager Mode, verified
-  HTTPS and gallery/model compatibility on the classic device. Verify that the
-  exact application image fits the board’s app partition before a device write.
-  Preserve existing firmware and pending records when servicing a used board.
-- Lock the model and preprocessing, normalization, score, threshold and
-  gallery version using the Validation data before running the independent Test
-  set. Changes to the lock require a fresh independent test.
+Continue firmware development in `esp32s3-firmware/`. The approved SRS still
+specifies classic ESP32-CAM as the acceptance board (C01/C18). Baseline board
+compatibility, model validation and the hardware tests below remain open.
 
 ## 4. Measure recognition, maintenance and endurance on the baseline board
 

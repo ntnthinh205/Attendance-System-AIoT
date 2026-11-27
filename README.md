@@ -46,7 +46,8 @@ Open [website sign-in](https://127.0.0.1:8000/login/) with a linked account.
 The USB viewer runs at [127.0.0.1:8765](http://127.0.0.1:8765/) when needed.
 Open the device’s private LAN address to enter local Manager Mode.
 
-The repository includes an **ESP32-S3 development target**. The approved
-[requirements](web/Report.pdf) require classic ESP32-CAM hardware acceptance.
+The repository maintains a single firmware project, [ESP32-S3](esp32s3-firmware/).
+The approved [requirements](web/Report.pdf) require classic ESP32-CAM hardware
+acceptance.
 See the [acceptance plan](docs/ACCEPTANCE_PLAN.md), [verification record](docs/VERIFICATION.md)
 and [code map](docs/CODEBASE.md).

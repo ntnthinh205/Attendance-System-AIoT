@@ -81,7 +81,7 @@ def main():
                                         and previous.get('source') == 'edge'
                                         and previous['status'] == result['status']
                                         and previous.get('id') == result.get('id')
-                                        and previous.get('event_status') in ('saved', 'storage_error', 'clock_unready')
+                                        and previous.get('event_status') in ('saved', 'queue_full', 'storage_error', 'clock_unready')
                                         and now - state['match_received'] <= 3):
                                     result['event_status'] = previous['event_status']
                                     result['event_id'] = previous.get('event_id', '')
