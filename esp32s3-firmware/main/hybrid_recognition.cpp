@@ -424,16 +424,20 @@ void worker(void *) {
             const char *event_status="none";
             now=esp_timer_get_time();
             if (now-input.captured>3000000 || input.quality_generation!=quality_generation.load()) { result=Result(); input.no_face=false; input.valid=false; }
-            bool paused=local_manager::observe(input,result,now);
-            if(paused) { presence.observe(Result(),false,now); event_status="manager_mode_paused"; }
-            if (!paused && presence.observe(result,input.no_face,now)) {
-                if (input.capture_ms<=0) event_status="clock_unready";
-                else {
-                    event_status="storage_error";
-                    event_id=save_event(result,input,event_status);
-                    if (!event_id.empty()) {
-                        event_status="saved";
-                        presence.committed();
+            {
+                const local_manager::FrameObservation observation(input,result,now);
+                if (observation.paused()) {
+                    presence.observe(Result(),false,now);
+                    event_status="manager_mode_paused";
+                } else if (presence.observe(result,input.no_face,now)) {
+                    if (input.capture_ms<=0) event_status="clock_unready";
+                    else {
+                        event_status="storage_error";
+                        event_id=save_event(result,input,event_status);
+                        if (!event_id.empty()) {
+                            event_status="saved";
+                            presence.committed();
+                        }
                     }
                 }
             }

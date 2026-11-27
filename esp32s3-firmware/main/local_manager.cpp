@@ -360,17 +360,19 @@ void start(const std::string &device_id,Request request,ApplyGallery apply) {
     httpd_uri_t actions={}; actions.uri="/manager"; actions.method=HTTP_POST; actions.handler=command;
     httpd_register_uri_handler(server,&index); httpd_register_uri_handler(server,&info); httpd_register_uri_handler(server,&actions);
 }
-bool observe(const hybrid_core::Input &input,const hybrid_core::Result &result,int64_t now) {
-    if(!mutex) return false;
-    xSemaphoreTake(mutex,portMAX_DELAY); expire(now);
-    bool paused=current!=Mode::attendance || input.captured<=attendance_after;
+FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_core::Result &result,int64_t now) {
+    if(!mutex) return;
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    locked=true;
+    expire(now);
+    paused_=current!=Mode::attendance || input.captured<=attendance_after;
     if(!operation_busy && !face_ready && input.valid && input.captured>capture_after && now-input.captured<3000000) {
         if((current==Mode::authenticating || current==Mode::reauthenticating) && !nonce.empty() &&
            result.status=="matched" && result.manager) { captured_face=result; face_ready=true; }
         if(current==Mode::enrolling) { memcpy(enrollment,input.vector,sizeof(enrollment)); face_ready=true; }
     }
-    xSemaphoreGive(mutex); return paused;
 }
+FrameObservation::~FrameObservation() { if(locked) xSemaphoreGive(mutex); }
 void tick(int64_t now) { if(mutex) { xSemaphoreTake(mutex,portMAX_DELAY); expire(now); xSemaphoreGive(mutex); } }
 const char *mode() {
     if(!mutex) return "unavailable";

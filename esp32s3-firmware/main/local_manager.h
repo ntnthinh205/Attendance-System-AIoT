@@ -5,8 +5,17 @@ namespace local_manager {
 using Request = bool (*)(const char *, const char *, char **, int *, size_t);
 using ApplyGallery = bool (*)(const char *);
 void start(const std::string &device_id, Request request, ApplyGallery apply);
-// Called from inference, never performs network I/O. Rejects frames spanning a mode change.
-bool observe(const hybrid_core::Input &input, const hybrid_core::Result &result, int64_t now);
+// Keeps the mode fixed until inference finishes processing this frame locally.
+class FrameObservation {
+    bool locked=false;
+    bool paused_=false;
+public:
+    FrameObservation(const hybrid_core::Input &input, const hybrid_core::Result &result, int64_t now);
+    ~FrameObservation();
+    FrameObservation(const FrameObservation &)=delete;
+    FrameObservation &operator=(const FrameObservation &)=delete;
+    bool paused() const { return paused_; }
+};
 void tick(int64_t now);
 const char *mode();
 }

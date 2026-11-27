@@ -7,6 +7,10 @@
   Manager roster after a failed delete attempt with a usable session.
   The simulated 360 px browser test checks both recovery paths and retries.
   A physical device is needed to verify capture and attendance at mode boundaries.
+- C12, AT04. The firmware serializes Manager Mode entry with local queue
+  insertion. At exit, older frames stay ineligible. The simulated viewer
+  checks that a paused frame cannot display a save confirmation after exit
+  and that subsequent fresh saved results appear normally.
 - AT01/AT07/AT10/AT14, F02 and N20. The USB viewer retains a save or
   failure outcome between same-identity serial frames and clears it on
   identity change. Synthetic serial and Chromium checks also cover invalid

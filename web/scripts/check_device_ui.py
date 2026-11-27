@@ -225,7 +225,13 @@ def camera_workflow(browser):
     device.update(last_sync_error='dns')
     expect(page.locator('#device')).to_have_text('Chưa đồng bộ được. Thiết bị sẽ gửi lại.')
     result.update(event_status='manager_mode_paused', event_id='')
+    device.update(mode='manager', last_sync_error='none')
     expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
+    device.update(mode='attendance', local_ip='192.0.2.13')
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.13/')
+    expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
+    result.update(event_status='saved', event_id='review-4')
+    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
     status['age'] = 3
     expect(page.locator('#device')).to_be_hidden()
     expect(page.locator('#connection')).to_be_visible()

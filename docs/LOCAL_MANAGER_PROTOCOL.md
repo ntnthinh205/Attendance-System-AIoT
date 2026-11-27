@@ -18,6 +18,9 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
    names, domain roles, versions and usernames, without biometric data. Successful
    explicit operations extend idle expiry to 180 seconds; browser status polling
    must not extend it. Firmware must enforce the same idle timeout independently.
+   The firmware holds the mode lock through each frame's local attendance
+   decision, including queue insertion. Frames captured at or before a return
+   to Attendance Mode remain ineligible. Network requests run outside that lock.
 4. `/v2/manager/change` takes those credentials plus a stable `operation_id`,
    `action`, `employee_id`, and `expected_version`. Create requires version zero,
    `name`, `role`, `model: MBF_S8_V1`, a newly captured normalized 512-value
