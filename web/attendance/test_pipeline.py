@@ -5,8 +5,12 @@ from datetime import datetime, time, timedelta
 import hashlib
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+from time import monotonic, sleep
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -284,6 +288,66 @@ class PipelineTests(TransactionTestCase):
         expired=Event.objects.get(pk='expired-upload')
         self.assertEqual(expired.image_expires_at,old+timedelta(days=30))
         self.assertEqual(expired.image_key,'')
+
+    def test_retention_watch_drops_jpeg_at_capture_deadline_after_upload_notification(self):
+        self.assertEqual(self.send().status_code, 201)
+        retained = Event.objects.get()
+        retained_path = image_path(self.media, retained.image_key)
+        old_mtime = (timezone.now() - timedelta(days=2)).timestamp()
+        os.utime(retained_path, (old_mtime, old_mtime))
+        orphan_path = retained_path.with_name('a' * 64 + '.jpg')
+        orphan_path.write_bytes(self.jpeg)
+        os.utime(orphan_path, (old_mtime, old_mtime))
+
+        listener_name = 'attendance-retention-test'
+        worker_env = dict(os.environ, DATABASE_URL=make_conninfo(self.dsn, application_name=listener_name),
+                          DJANGO_SECRET_KEY='synthetic-retention-test', PRIVATE_MEDIA_ROOT=str(self.media))
+        worker = subprocess.Popen([sys.executable, 'manage.py', 'expire_images', '--watch',
+                                   '--settings=config.settings'], cwd=Path(__file__).resolve().parents[1],
+                                  env=worker_env, stderr=subprocess.PIPE)
+        try:
+            ready_by = monotonic() + 10
+            while monotonic() < ready_by and worker.poll() is None:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1 FROM pg_stat_activity WHERE application_name=%s AND state='idle' "
+                                   "AND query='LISTEN attendance_image_deadlines'", [listener_name])
+                    if cursor.fetchone():
+                        break
+                sleep(.05)
+            else:
+                self.fail('Retention watcher did not start listening')
+
+            deadline = timezone.now() + timedelta(seconds=5)
+            capture = deadline - timedelta(days=30)
+            metadata = self.metadata(detection_id='near-expiry', detected_at=capture.isoformat())
+            self.assertEqual(self.send(metadata).status_code, 201)
+            expiring = Event.objects.get(pk='near-expiry')
+            self.assertEqual(expiring.image_expires_at, deadline)
+            expiring_path = image_path(self.media, expiring.image_key)
+            image_url = '/manager/detections/near-expiry/image/'
+            self.assertEqual(self.client.get(image_url).content, self.jpeg)
+
+            deleted_by = monotonic() + 12
+            while monotonic() < deleted_by and worker.poll() is None:
+                updated = Event.objects.get(pk='near-expiry')
+                if updated.image_deleted_at is not None:
+                    break
+                sleep(.05)
+            else:
+                self.fail('Retention watcher did not delete the image after the upload notification')
+            self.assertGreaterEqual(updated.image_deleted_at, deadline)
+            self.assertEqual(updated.image_key, '')
+            self.assertEqual(updated.content_hash, expiring.content_hash)
+            self.assertEqual(updated.detected_at, capture)
+            self.assertFalse(expiring_path.exists())
+            self.assertFalse(orphan_path.exists())
+            self.assertEqual(retained_path.read_bytes(), self.jpeg)
+            self.assertEqual(self.client.get(image_url).status_code, 410)
+            self.assertEqual(self.send(metadata).status_code, 200)
+            self.assertFalse(expiring_path.exists())
+        finally:
+            worker.terminate()
+            worker.communicate(timeout=5)
 
     @override_settings(SESSION_COOKIE_SECURE=True, CSRF_COOKIE_SECURE=True)
     def test_password_change_verifies_current_password_and_keeps_only_current_session(self):

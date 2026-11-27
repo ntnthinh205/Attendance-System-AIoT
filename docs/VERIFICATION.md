@@ -32,12 +32,19 @@
   status labels. The download link preserves the date range already shown
   when clicked after a month change. Tests also cover empty exports, invalid
   dates and access denial without a Manager role.
+- N17–N18, AT14. An isolated `expire_images --watch` process listened for
+  PostgreSQL upload notifications. It deleted a synthetic JPEG after its
+  capture-based deadline, kept its detection metadata and returned HTTP 410
+  on the Manager image route. An identical upload retry left the expired image
+  deleted. The watcher also removed an old orphan and retained an older file
+  still referenced by a valid detection. The installed retention service
+  still needs verification in the target deployment.
 - AT06/AT07. The ESP32-S3 build includes monotonic commit-ACK timing and
   backlog count at event creation. The native queue check covers both fields
   across rejection and wraparound. Timing and backlog limits still require
   the classic board under the documented network and workload conditions.
 
-Host/native (24), Django attendance (36), preview (16) and the loopback
+Host/native (24), Django attendance (37), preview (16) and the loopback
 Chromium device checks passed. These runs use synthetic data. No ESP32 serial
 device was present for the hardware acceptance runs.
 
