@@ -97,5 +97,5 @@ Tests use synthetic faces and temporary data. PostgreSQL tests require a migrate
 
 Quality thresholds in `face_quality.json` still require calibration on the actual
 camera/installation. Landmark geometry is a 2D pose heuristic, not a measurement
-of physical distance, liveness, blur or exposure. S3 build success does not satisfy
-classic ESP32-CAM hardware, quality, memory, latency or endurance acceptance.
+of physical distance, liveness, blur or exposure. Physical ESP32-S3 tests verify
+quality, memory, latency and endurance.

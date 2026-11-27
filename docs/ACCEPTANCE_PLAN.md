@@ -1,6 +1,6 @@
 # SRS implementation and acceptance plan
 
-The baseline is [SRS v1.2 Approved](../web/Report.pdf), dated 17 October
+The baseline is [SRS v1.3](../web/Report.pdf), dated 27 November
 2026. Printed pp. 48–51 define the acceptance tests. Each milestone keeps its
 source changes, focused tests and evidence in a separate commit. Record the
 tested revision, target, setup, result and artifact location for each AT.
@@ -34,11 +34,10 @@ Keep private credentials, participant data, JPEGs and flash dumps outside Git.
 
 ## 3. Firmware scope and acceptance evidence
 
-Continue firmware development in `esp32s3-firmware/`. The approved SRS still
-specifies classic ESP32-CAM as the acceptance board (C01/C18, printed pp. 34–35).
-S3 builds and tests can support development. Final hardware acceptance needs an
-approved revision of the board requirements or verified evidence from the
-specified board. Record the applicable SRS version before running the final tests.
+Use `esp32s3-firmware/` for the ESP32-S3 acceptance board (C01/C18, printed
+pp. 34–35 and the v1.3 revision sheet). The user reported a successful ESP32-S3
+run. Record the exact board, camera, Flash, PSRAM and firmware revision when
+physical testing resumes. Continue software verification independently.
 
 ## 4. Measure recognition, maintenance and endurance on the baseline board
 
@@ -91,5 +90,4 @@ IDs to the committed rows and JPEGs and check that each exact ACK clears its rec
 - Update the README with verified setup and run steps. Commit the acceptance
   record and verify each milestone is in history and Git contains no secrets.
 - Shut down the computer only after full acceptance and the intended commits
-  are confirmed. Keep the goal open while implementation, hardware or evidence
-  is outstanding.
+  are confirmed. The user will connect the device and perform the deferred hardware checks later.

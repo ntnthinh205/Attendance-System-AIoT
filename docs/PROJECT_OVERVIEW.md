@@ -7,7 +7,7 @@ serves the attendance website. The server programs can all run on your laptop.
 This describes the code's responsibilities. For verified runtime results and the
 remaining ESP32 HTTPS upload problem, read [VERIFICATION.md](VERIFICATION.md).
 Requirements come from [Report.pdf](../web/Report.pdf) and [AGENTS.md](../AGENTS.md).
-The current ESP32-S3 is a development target; the SRS baseline is classic ESP32-CAM.
+ESP32-S3 is the acceptance board under SRS v1.3.
 
 ## How the components connect
 

@@ -1,10 +1,10 @@
-# ESP32-S3 face recognition development target
+# ESP32-S3 face recognition firmware
 
 OV3660 → MSRMNP_S8_V1 detection → quality gate → MBF_S8_V1 embedding →
 **on-board cosine matching** → presence event → server synchronization.
 
-This is an explicitly retained S3 development target. The approved SRS targets
-classic ESP32-CAM; this firmware/build is not proof of compliance on that board.
+SRS v1.3 designates ESP32-S3 as the acceptance board. Hardware benchmarks
+require measurements on the physical device.
 See [SRS review](../web/docs/SRS_REVIEW.md), [project rules](../AGENTS.md) and
 [recognition/synchronization guide](HYBRID.md).
 
@@ -28,7 +28,7 @@ remain here intentionally; no partition, protocol or private data was moved.
 - `../host/viewer/`: read-only browser preview over USB.
 - `../host/gallery/database.py`: legacy JSON loading/enrollment utilities for setup/tests;
   not a replacement for the missing authorized Employee lifecycle.
-- `partitions.csv`: current S3 flash map; do not reuse for classic ESP32-CAM.
+- `partitions.csv`: the project’s ESP32-S3 flash map.
 
 ## Run
 

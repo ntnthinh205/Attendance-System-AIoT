@@ -199,7 +199,7 @@ application static assets. Trust the development CA in the browser first, withou
 clicking through certificate errors. Website remains loopback unless you explicitly
 pass `--host 0.0.0.0` and configure the certificate/allowed hosts for LAN access.
 
-## 6. Build the retained S3 development firmware
+## 6. Build the ESP32-S3 firmware
 
 For an existing checkout renamed from `esp32s3-test/`, move the private
 `edge_config.json`, `faces.json` and `gallery_snapshot.bin` into the new project
@@ -243,8 +243,8 @@ and update the application only:
 ```
 
 Do not erase flash, alter the partition map or discard pending events. Application
-flashing assumes the compatible layout is already present. This firmware is not
-a classic ESP32-CAM image, and its S3 build is not baseline hardware acceptance.
+flashing assumes the compatible layout is already present. Hardware acceptance
+requires physical measurements on ESP32-S3.
 The canonical pipeline changes the snapshot/upload contracts, so an old running
 application must be updated to use V3. Legacy NVS event records are preserved and
 drained through their old endpoint; they are never converted into invented JPEG

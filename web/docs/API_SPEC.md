@@ -1,6 +1,6 @@
 # Hợp đồng giao tiếp web và Edge
 
-> SRS v1.2 is authoritative. See [SRS_REVIEW.md](SRS_REVIEW.md) for current code,
+> SRS v1.3 is authoritative. See [SRS_REVIEW.md](SRS_REVIEW.md) for the original review,
 > fixed deviations, protocol changes and missing Musts. Planning deferrals below
 > do not waive requirements or authorize different ownership boundaries.
 

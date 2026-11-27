@@ -8,7 +8,8 @@ submits it again. Ask briefly if the meaning is materially ambiguous.
 
 ## Requirements authority
 
-`web/Report.pdf`, SRS v1.2 Approved (17 October 2026), is the requirements baseline.
+`web/Report.pdf`, SRS v1.3 (27 November 2026), is the requirements baseline.
+The C01 revision replaces the earlier board requirement.
 Use printed page numbers, not PDF viewer indices. Read the relevant sections before
 changing code. `web/docs/`, READMEs, previews, and existing code are implementation
 material; they cannot override the SRS. See `web/docs/SRS_REVIEW.md` for known gaps.
@@ -65,10 +66,9 @@ documented affected requirement IDs, rationale, version, and traceability.
 - C17 / N15: verify HTTPS certificates and hostname; never bypass TLS. Local HTTP
   development is not acceptance evidence. Keep Local Control Interface off the
   public Internet. Never log tokens, passwords, embeddings, or image bodies.
-- C01/C18: the baseline board is classic ESP32-CAM. Current ESP32-S3 firmware is
-  a development target, not evidence of ESP32-CAM resource/latency compliance.
-  Do not relabel it, change the target/partition map, erase NVS, flash hardware,
-  or overwrite pending records just to make checks pass.
+- C01/C18: ESP32-S3 is the acceptance board. Record the exact model, camera,
+  Flash and PSRAM for the hardware run. Preserve the existing target and
+  partition map. Hardware metrics remain pending until measured.
 
 ## Maintenance and verification
 

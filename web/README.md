@@ -1,6 +1,6 @@
 # Attendance Web — Tài liệu thiết kế và triển khai
 
-**Requirements authority:** [Report.pdf](Report.pdf), v1.2 Approved. Read the
+**Requirements authority:** [Report.pdf](Report.pdf), v1.3. Read the
 [review and requirement gaps](docs/SRS_REVIEW.md) and [AGENTS.md](../AGENTS.md).
 Employee CRUD belongs only to the local face-authenticated Manager workflow;
 canonical Employee/Face Data belongs on the server. Deferrals in older planning
@@ -21,7 +21,7 @@ các trang manager hiển thị sự kiện đã commit và tổng hợp giờ �
 vòng đời Employee hoặc ingest ảnh. Đã bổ sung Unknown history, trạng thái quan sát và CSV cho luồng thật. `faces.json` vẫn là nguồn gallery tạm thời; viewer không còn cho ghi đăng ký thiếu xác thực.
 Phần preview và checklist thiết kế bên dưới giữ độc lập với luồng dữ liệu thật.
 
-Website hỗ trợ hệ thống điểm danh AIoT cho công ty 10–50 nhân viên, dựa trên [Report.pdf](Report.pdf), SRS v1.2 Approved ngày 17/10/2026.
+Website hỗ trợ hệ thống điểm danh AIoT cho công ty 10–50 nhân viên, dựa trên [Report.pdf](Report.pdf), SRS v1.3 ngày 27/11/2026.
 
 **Trạng thái:** đã có frontend Django Templates, preview dữ liệu mẫu và luồng thử nghiệm sự kiện ESP32/PostgreSQL ở trên. Chưa triển khai đầy đủ backend trong các đặc tả hoặc kiểm thử nghiệm thu hệ thống; các checklist nghiệp vụ vẫn giữ chưa hoàn thành.
 
@@ -62,4 +62,4 @@ Mở http://127.0.0.1:8000 và dùng tài khoản mẫu manager hoặc employee,
 
 Django 5.2 LTS + Django Templates + PostgreSQL; giao diện tiếng Việt; một công ty, một Edge, hai vai trò Employee/Manager. Website và API cùng origin. Không dùng MongoDB, SPA, Redis, Celery hoặc microservices trong đợt này.
 
-Frontend ở đây là HTML/CSS/JavaScript do Django phục vụ, không phải một dịch vụ React riêng. Nhận diện chính chạy trên ESP32-CAM. CRUD Employee/Face Data và Manager Mode thuộc giao diện local, hoãn sang đợt tích hợp Edge.
+Frontend ở đây là HTML/CSS/JavaScript do Django phục vụ, không phải một dịch vụ React riêng. Nhận diện chính chạy trên ESP32-S3. CRUD Employee/Face Data và Manager Mode thuộc giao diện local, hoãn sang đợt tích hợp Edge.

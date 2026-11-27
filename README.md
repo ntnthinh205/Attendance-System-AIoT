@@ -27,7 +27,7 @@ device’s face-authenticated local page.
    ```
 
 4. Follow the [one-time enrollment and Manager setup](docs/SETUP.md#4-start-the-database-and-apply-schema-changes).
-   To build the device firmware, install the [ESP-IDF 6.1 tools for ESP32-S3](docs/SETUP.md#6-build-the-retained-s3-development-firmware),
+   To build the device firmware, install the [ESP-IDF 6.1 tools for ESP32-S3](docs/SETUP.md#6-build-the-esp32-s3-firmware),
    export the canonical gallery, then run `./run-local.sh firmware build`.
    Keep the existing gallery and private settings when updating an installation.
 
@@ -47,8 +47,8 @@ The USB viewer runs at [127.0.0.1:8765](http://127.0.0.1:8765/) when needed.
 Open the device’s private LAN address to enter local Manager Mode.
 
 The repository maintains a single firmware project, [ESP32-S3](esp32s3-firmware/).
-The approved [requirements](web/Report.pdf) require classic ESP32-CAM hardware
-acceptance.
+The approved [requirements](web/Report.pdf) designate ESP32-S3 as the
+acceptance board. Physical acceptance measurements are pending.
 See the [acceptance plan](docs/ACCEPTANCE_PLAN.md), [verification record](docs/VERIFICATION.md)
 and [code map](docs/CODEBASE.md).
 

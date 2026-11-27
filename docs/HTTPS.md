@@ -4,7 +4,7 @@ Requirements: N15, C17, AT10–AT11 (SRS pp. 32, 35). Both the device API and
 attendance website use direct TLS in their existing Uvicorn processes. There is
 no additional proxy or recognition service. This source configuration is not
 evidence of a successful deployed TLS handshake; verify the complete path after
-rollout. The retained S3 remains a development board.
+rollout on the ESP32-S3 acceptance board.
 
 Use an existing publicly trusted server certificate for Internet deployment.
 For this laptop's development network, reserve a stable address in the router,

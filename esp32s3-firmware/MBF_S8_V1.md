@@ -1,4 +1,4 @@
-> S3 development/model notes, not classic ESP32-CAM acceptance evidence.
+> ESP32-S3 model notes. Physical validation and test measurements remain pending.
 > Current contracts and limitations: [HYBRID.md](HYBRID.md) and
 > [SRS review](../web/docs/SRS_REVIEW.md).
 

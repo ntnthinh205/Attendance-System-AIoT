@@ -21,6 +21,6 @@ Quản lý xác thực khuôn mặt tại Edge để mở **Manager Mode**. Khi 
 - **Nhân viên** xem điểm danh của mình, gửi giờ đề xuất kèm lý do và theo dõi kết quả xử lý.
 - **Quản lý** xem điểm danh và lịch sử nhận diện, gồm các lượt Unknown. Quản lý có thể duyệt, điều chỉnh giờ đề xuất, từ chối yêu cầu, sửa trực tiếp hoặc xuất CSV theo khoảng ngày. Mỗi thay đổi điểm danh thành công lưu cùng lịch sử kiểm toán, gồm người sửa, thời điểm, lý do và giá trị trước và sau.
 
-**Tình trạng kiểm chứng.** Luồng web đã được kiểm tra với dữ liệu mẫu. Firmware ESP32-S3 đã biên dịch thành công. Nghiệm thu trên ESP32-CAM theo SRS và xác minh luồng từ camera thật đến website vẫn đang chờ kiểm thử.
+**Tình trạng kiểm chứng.** Luồng web đã được kiểm tra với dữ liệu mẫu. Firmware ESP32-S3 đã biên dịch thành công. SRS v1.3 xác định ESP32-S3 là thiết bị nghiệm thu. Người dùng xác nhận hệ thống đã chạy thành công trên ESP32-S3. Các phép đo và kiểm tra vật lý sẽ thực hiện sau.
 
-[Đặc tả SRS v1.2](../web/Report.pdf) · [Ảnh giao diện và sơ đồ luồng](srs-screen-review/index.html)
+[Đặc tả SRS v1.3](../web/Report.pdf) · [Ảnh giao diện và sơ đồ luồng](srs-screen-review/index.html)

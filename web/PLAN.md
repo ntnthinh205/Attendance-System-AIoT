@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu và trạng thái
 
-Xây website hai vai trò đúng Report.pdf SRS v1.2; ưu tiên U005/U006/U009, F10–F13, phần backend F07–F09. Hiện đã có frontend Django Templates cùng preview dữ liệu mẫu; backend PostgreSQL và Edge chưa triển khai. Bộ spec không phải biên bản đạt nghiệm thu.
+Xây website hai vai trò đúng Report.pdf SRS v1.3; ưu tiên U005/U006/U009, F10–F13, phần backend F07–F09. Hiện đã có frontend Django Templates cùng preview dữ liệu mẫu; backend PostgreSQL và Edge chưa triển khai. Bộ spec không phải biên bản đạt nghiệm thu.
 
 Kết quả đợt này: một ứng dụng Django Templates + PostgreSQL, nhận detection qua HTTPS, tra cứu attendance, đề nghị/duyệt/sửa với audit, ảnh Manager-only tối đa 30 ngày, CSV UTF-8.
 
@@ -10,7 +10,7 @@ Kết quả đợt này: một ứng dụng Django Templates + PostgreSQL, nhậ
 
 | Làm ngay | Hoãn tích hợp Edge | Không làm trong phiên bản này |
 |---|---|---|
-| Account/login/logout/đổi password | Firmware và đo AI trên ESP32-CAM | HR, lương, phòng ban, chức danh |
+| Account/login/logout/đổi password | Firmware và đo AI trên ESP32-S3 | HR, lương, phòng ban, chức danh |
 | Portal Employee và Manager | Local Control Interface/Manager Mode | Nhiều camera, multi-face, anti-spoofing |
 | Ingest detection + ảnh + idempotency | CRUD Employee/FaceTemplate qua local | Notification/email, PDF/Excel |
 | Tổng hợp min/max và trạng thái | Đồng bộ gallery/version/cache | Ca linh hoạt, lịch nghỉ lễ nâng cao |

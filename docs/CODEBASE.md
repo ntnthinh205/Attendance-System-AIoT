@@ -2,14 +2,14 @@
 
 This guide describes the canonical V3 source implementation. See
 [PIPELINE_PROGRESS.md](PIPELINE_PROGRESS.md) for what has actually been deployed
-and verified. The authority is `web/Report.pdf`, SRS v1.2, protected by `AGENTS.md`.
-The retained ESP32-S3 is a development target, not classic ESP32-CAM acceptance.
+and verified. The authority is `web/Report.pdf`, SRS v1.3, protected by `AGENTS.md`.
+ESP32-S3 is the SRS v1.3 board. Physical acceptance measurements are pending.
 
 ## Components and connections
 
 | Component | Where it runs | Responsibility | Connection |
 |---|---|---|---|
-| Firmware | ESP32-S3 development board | Capture, quality, embedding, identity matching, presence, pending queue | Wi-Fi HTTPS to device API; USB diagnostics |
+| Firmware | ESP32-S3 | Capture, quality, embedding, identity matching, presence, pending queue | Wi-Fi HTTPS to device API; USB diagnostics |
 | Local Manager page | Served by ESP32; opened in a LAN browser | Manager face authentication and employee management | Private LAN HTTP to the board; board calls server HTTPS |
 | Device API | Server computer | Validate uploads, canonical gallery, Manager authority and identity transactions | HTTPS 8766; PostgreSQL |
 | Attendance website | Server computer | Employee self-service, Manager history/corrections/audit/CSV | HTTPS 8000; same PostgreSQL |

@@ -7,7 +7,8 @@ verification, see the [evidence ledger](../../docs/PIPELINE_PROGRESS.md) and
 Reviewed against `web/Report.pdf`, v1.2 Approved, 17 October 2026.
 Page references below are the **printed** pages (1–52). This document records
 implementation status; it does not amend the baseline or approve missing Musts.
-The user explicitly retained ESP32-S3 as a development target during this review.
+This is a historical review of v1.2. The v1.3 revision in the current report
+designates ESP32-S3 as the acceptance board.
 
 ## Ownership required by the SRS
 
@@ -51,7 +52,7 @@ Implementation locations after the folder refactor:
 0003. Old Python paths are compatibility adapters. See `docs/REFACTOR.md` for the
 move map; no requirement, protocol or data migration changed in this refactor.
 
-## Remaining baseline requirements — not waived
+## Outstanding requirements recorded in the v1.2 review
 
 | Requirement | Remaining work and acceptance implication |
 |---|---|

@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống
 
-> SRS v1.2 is authoritative. See [SRS_REVIEW.md](SRS_REVIEW.md) for current code,
+> SRS v1.3 is authoritative. See [SRS_REVIEW.md](SRS_REVIEW.md) for the original review,
 > fixed deviations, protocol changes and missing Musts. Planning deferrals below
 > do not waive requirements or authorize different ownership boundaries.
 
@@ -15,7 +15,7 @@ Nguồn: Report §1.7–1.9, §2.3–2.4, §3, §4.1.8 và §4.3–4.6. Đợt n
 
 | Thành phần | Trách nhiệm | Trạng thái phạm vi |
 |---|---|---|
-| ESP32-CAM | Nhận diện, cấp Detection ID, giữ queue, retry và gallery local | Phụ thuộc bên ngoài đợt web |
+| ESP32-S3 | Nhận diện, cấp Detection ID, giữ queue, retry và gallery local | Phụ thuộc bên ngoài đợt web |
 | Local Control Interface | Phản hồi nhận diện, Manager Mode, Add/Edit/Delete Employee | Hoãn |
 | Django Web/API | Đăng nhập, quyền, ingest detection, tổng hợp, correction, audit, CSV | Làm đợt này |
 | PostgreSQL | Dữ liệu chính và giao dịch nghiệp vụ | Làm đợt này |
@@ -24,7 +24,7 @@ Nguồn: Report §1.7–1.9, §2.3–2.4, §3, §4.1.8 và §4.3–4.6. Đợt n
 
 ```mermaid
 flowchart LR
-    Camera[Camera] --> Edge[ESP32-CAM: AI + gallery + queue]
+    Camera[Camera] --> Edge[ESP32-S3: AI + gallery + queue]
     Local[Local UI trong LAN] <--> Edge
     Edge -->|HTTPS: detection + JPEG| App[Django Web và API]
     Browser[Employee / Manager] -->|HTTPS: HTML và form| App

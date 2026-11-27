@@ -21,5 +21,5 @@ Validation, report false rejects/accepts for each condition, record the camera a
 firmware/config revision, then freeze all quality/matching settings before Test.
 Do not lower a threshold merely to pass a Test case. Rebuild after changing JSON.
 
-The S3 development board cannot prove classic ESP32-CAM performance. Full N07
-accuracy trials, N04 timing and C18 resource measurements remain separate gates.
+Run N07 accuracy trials, N04 timing and C18 resource measurements on the
+ESP32-S3 board designated by C01 in SRS v1.3.

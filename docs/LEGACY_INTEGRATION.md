@@ -4,11 +4,11 @@
 
 # Attendance-System-AIoT
 
-`web/Report.pdf` (SRS v1.2) is the requirements baseline. Read [AGENTS.md](../AGENTS.md)
+`web/Report.pdf` (SRS v1.3) is the requirements baseline. Read [AGENTS.md](../AGENTS.md)
 and the [SRS review](../web/docs/SRS_REVIEW.md) before changing architecture.
 Employee CRUD belongs to the local, face-authenticated Manager interface; the
 server owns canonical Employee/Face Data. The website manages attendance.
-Current S3 firmware is a development target, not classic ESP32-CAM acceptance.
+Current firmware targets the ESP32-S3 designated by SRS v1.3.
 
 The corrected code matches faces on the board, uses one active template/person,
 records recognized/Unknown presence events, and provides live summaries and CSV.

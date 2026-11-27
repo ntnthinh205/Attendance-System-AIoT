@@ -65,16 +65,18 @@
 - AT06/AT07. The ESP32-S3 build includes monotonic commit-ACK timing and
   backlog count at event creation. The native queue check covers both fields
   across rejection and wraparound. Timing and backlog limits still require
-  the classic board under the documented network and workload conditions.
+  the ESP32-S3 under the documented network and workload conditions.
 
-Host/native (24), Django attendance (38), preview (16) and the loopback
-Chromium device checks passed. These runs use synthetic data. No ESP32 serial
-device was present for the hardware acceptance runs.
+On 27 November 2026, host/native (24), Django attendance (38), preview (16),
+desktop/mobile Chromium web checks and simulated local device screens passed.
+Django reported no migration drift. The ESP32-S3 build used 0x5a7200 bytes
+of its configured 8 MiB app partition. These checks ran without a connected
+board. The user deferred physical acceptance measurements.
 
 ## Acceptance evidence by test
 
-The approved report still specifies classic ESP32-CAM. The repository currently
-maintains ESP32-S3. The table records what is verified and what needs evidence for
+The SRS v1.3 revision designates ESP32-S3. The user confirmed the system ran
+successfully on it and deferred the physical tests until they reconnect it. The table records what is verified and what needs evidence for
 final acceptance under the [acceptance plan](ACCEPTANCE_PLAN.md).
 
 | Test | Evidence available | Remaining for final acceptance |
@@ -185,7 +187,7 @@ read clock/heap/queue/TLS status without resetting potentially pending records.
    expiry, mode-boundary frames, offline failure, cache-application retry, queue
    recovery and hardware timing. Verify real image-deadline scheduling as well as
    the deterministic deletion functions already tested.
-6. Complete SRS Internet/WAN recovery, classic ESP32-CAM resource/latency tests,
+6. Complete SRS Internet/WAN recovery, ESP32-S3 resource/latency tests,
    measured Validation calibration, 50-person/500-trial accuracy with Unknown
    trials, and endurance gates. An S3 build or synthetic test is not that evidence.
 
