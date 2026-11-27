@@ -7,6 +7,9 @@ from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import re
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -21,11 +24,13 @@ from django.test import Client, TransactionTestCase, override_settings
 from django.utils import timezone
 from django.utils.html import escape
 from fastapi.testclient import TestClient
+import httpx
 from PIL import Image
 from psycopg.conninfo import make_conninfo
 import psycopg
 
 from host.api.app import create_app
+from host.dev_tls import generate
 from host.media import image_path
 from .models import (Attendance, AuditHistory, Correction, DeviceManagerSession, Employee,
                      EmployeeActivity, Event, FaceTemplate, GallerySnapshot, ManagerOperation)
@@ -349,36 +354,75 @@ class PipelineTests(TransactionTestCase):
             worker.terminate()
             worker.communicate(timeout=5)
 
-    @override_settings(SESSION_COOKIE_SECURE=True, CSRF_COOKIE_SECURE=True)
-    def test_password_change_verifies_current_password_and_keeps_only_current_session(self):
+    def start_https(self, module, tls, *arguments):
+        environment = dict(os.environ, DATABASE_URL=self.dsn, DJANGO_SECRET_KEY='synthetic-https-test',
+                           DJANGO_SETTINGS_MODULE='config.settings', DJANGO_ALLOWED_HOSTS='127.0.0.1',
+                           DJANGO_DEBUG='0', PRIVATE_MEDIA_ROOT=str(self.media), EDGE_DEVICE_ID='test-edge',
+                           TLS_CERT_FILE=str(tls / 'server.crt'), TLS_KEY_FILE=str(tls / 'server.key'))
+        with tempfile.TemporaryFile() as log:
+            worker = subprocess.Popen([sys.executable, '-m', module, '--host', '127.0.0.1', '--port', '0', *arguments],
+                                      cwd=Path(__file__).resolve().parents[2], env=environment, stderr=log)
+            self.addCleanup(worker.wait, timeout=5)
+            self.addCleanup(worker.terminate)
+            ready_by = monotonic() + 10
+            while monotonic() < ready_by and worker.poll() is None:
+                match = re.search(rb'Uvicorn running on https://127\.0\.0\.1:(\d+)', os.pread(log.fileno(), 8192, 0))
+                if match:
+                    return int(match[1])
+                sleep(.05)
+        self.fail(f'{module} did not start a loopback HTTPS listener')
+
+    def test_https_password_change_verifies_current_password_and_keeps_only_current_session(self):
+        tls = generate(self.root / 'tls', ['127.0.0.1'])
+        trust = ssl.create_default_context(cafile=str(tls / 'ca.crt'))
+        config = self.root / 'device.json'
+        config.write_text(json.dumps({'api_token': 'synthetic-device-secret', 'device_id': 'test-edge'}))
+        api_port = self.start_https('host.api', tls, '--config', str(config), '--database', str(self.root / 'unused.json'))
+        web_port = self.start_https('host.web', tls)
+        origin = f'https://127.0.0.1:{web_port}'
+        for port in (api_port, web_port):
+            with socket.create_connection(('127.0.0.1', port), timeout=3) as raw:
+                with self.assertRaises(ssl.SSLCertVerificationError):
+                    ssl.create_default_context().wrap_socket(raw, server_hostname='127.0.0.1')
+            with socket.create_connection(('127.0.0.1', port), timeout=3) as raw:
+                with self.assertRaises(ssl.SSLCertVerificationError):
+                    trust.wrap_socket(raw, server_hostname='wrong-host.invalid')
+        with httpx.Client(base_url=f'https://127.0.0.1:{api_port}', verify=trust, trust_env=False) as api:
+            self.assertEqual(api.get('/health').json()['storage'], 'postgresql')
+            self.assertEqual(api.get('/v2/gallery').status_code, 401)
+            self.assertEqual(api.get('/v2/gallery', headers=self.headers).status_code, 200)
+
         old_password = 'Synthetic-before-change-897123!'
         new_password = 'Synthetic-after-change-571293!'
         user = self.worker.user
         user.set_password(old_password)
         user.save(update_fields=['password'])
 
-        employee = Client(enforce_csrf_checks=True)
-        employee.get('/login/', secure=True)
-        response = employee.post('/login/', {
-            'username': user.username, 'password': old_password,
-            'csrfmiddlewaretoken': employee.cookies['csrftoken'].value,
-        }, secure=True, HTTP_ORIGIN='https://testserver')
-        self.assertEqual(response.status_code, 302)
-        prior_session = Client()
-        prior_session.force_login(user)
+        with (httpx.Client(base_url=origin, verify=trust, trust_env=False) as employee,
+              httpx.Client(base_url=origin, verify=trust, trust_env=False) as prior_session):
+            for session in (employee, prior_session):
+                login = session.get('/login/')
+                self.assertEqual(login.status_code, 200)
+                self.assertIn('secure', login.headers['set-cookie'].lower())
+                response = session.post('/login/', data={
+                    'username': user.username, 'password': old_password,
+                    'csrfmiddlewaretoken': session.cookies['csrftoken'],
+                }, headers={'Origin': origin})
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(next(cookie.secure for cookie in session.cookies.jar if cookie.name == 'sessionid'))
 
-        path = '/password/change/'
-        employee.get(path, secure=True)
-        form = {'old_password': old_password, 'new_password1': new_password, 'new_password2': new_password,
-                'csrfmiddlewaretoken': employee.cookies['csrftoken'].value}
-        self.assertEqual(employee.post(path, dict(form, old_password='incorrect'),
-                                      secure=True, HTTP_ORIGIN='https://testserver').status_code, 200)
-        user.refresh_from_db()
-        self.assertTrue(user.check_password(old_password))
-        response = employee.post(path, form, secure=True, HTTP_ORIGIN='https://testserver')
-        self.assertEqual(response.status_code, 303)
-        self.assertEqual(employee.get('/me/attendance/', secure=True).status_code, 200)
-        self.assertEqual(prior_session.get('/me/attendance/', secure=True).status_code, 302)
+            path = '/password/change/'
+            self.assertEqual(employee.get(path).status_code, 200)
+            form = {'old_password': old_password, 'new_password1': new_password, 'new_password2': new_password,
+                    'csrfmiddlewaretoken': employee.cookies['csrftoken']}
+            wrong_password = employee.post(path, data=dict(form, old_password='incorrect'), headers={'Origin': origin})
+            self.assertEqual(wrong_password.status_code, 200)
+            user.refresh_from_db()
+            self.assertTrue(user.check_password(old_password))
+            self.assertEqual(employee.post(path, data=form, headers={'Origin': origin}).status_code, 303)
+            self.assertEqual(employee.get('/me/attendance/').status_code, 200)
+            self.assertEqual(employee.get('/manager/attendance/').status_code, 403)
+            self.assertEqual(prior_session.get('/me/attendance/').status_code, 302)
         user.refresh_from_db()
         self.assertNotEqual(user.password, new_password)
         self.assertTrue(user.check_password(new_password))

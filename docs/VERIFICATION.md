@@ -22,10 +22,14 @@
   values, Manager, timestamp, source and reason. Rejections and injected audit
   failures preserved attendance. Late uploads preserved effective values and
   the original detection rows.
-- AT11. Django's HTTPS request context exercised CSRF-protected login and
-  password change, rejected the wrong current password, kept the current
-  session and invalidated the prior session. PostgreSQL stored a salted hash.
-  The deployed browser-to-server TLS path remains a separate check.
+- U005/U009, F10, N13–N15, C17 and AT11. The Web and device API launchers
+  ran over real loopback HTTPS with a temporary CA and migrated PostgreSQL
+  test database. Both listeners rejected an untrusted CA and a hostname
+  mismatch. The trusted client verified device API authorization and Web
+  login, secure cookies, the role boundary, and password change. PostgreSQL
+  stored a hash, the current session stayed active, and the earlier session
+  lost access. TLS from the physical board and the target deployment still
+  need verification.
 - U006/F13, AT13. Live Django routes were tested against isolated PostgreSQL
   with a different date and employee outside the selected filters. The linked
   UTF-8 CSV contains the effective corrected times and both simultaneous
