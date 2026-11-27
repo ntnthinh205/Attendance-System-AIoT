@@ -1,5 +1,6 @@
 from datetime import date, datetime
 import hashlib
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -83,6 +84,7 @@ def index(request):
     if not manager_scope and request.GET.get('employee_id') not in (None, '', actor.employee_id):
         raise PermissionDenied('Chỉ được tra cứu điểm danh của bản thân.')
     events, rows = Event.objects.none(), []
+    export_url = ''
     if form.is_valid():
         data = form.cleaned_data
         if detections:
@@ -91,6 +93,10 @@ def index(request):
             if not manager_scope:
                 data['employee_id'] = actor.employee_id
             rows = canonical_attendance(data, actor, manager=manager_scope)
+            if manager_scope:
+                query = urlencode({'from': data['from_date'].isoformat(), 'to': data['to_date'].isoformat(),
+                                   'employee_id': data['employee_id']})
+                export_url = f"{reverse('export_csv')}?{query}"
     section = 'detections' if detections else 'attendance' if manager_scope else 'my_attendance'
     if request.path == '/manager/':
         section = 'dashboard'
@@ -98,7 +104,7 @@ def index(request):
     return _page(request, actor, 'attendance/index.html', {
         'manager_view': manager_scope, 'section': section,
         'title': 'Lịch sử nhận diện' if detections else 'Điểm danh nhân viên' if manager_scope else 'Điểm danh của tôi',
-        'filter_form': form, 'page_obj': page, 'now': timezone.now(),
+        'filter_form': form, 'page_obj': page, 'now': timezone.now(), 'export_url': export_url,
         'unsynced_count': events.filter(detected_at__isnull=True).count(),
     }, status=200 if form.is_valid() else 400)
 

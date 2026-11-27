@@ -26,12 +26,18 @@
   password change, rejected the wrong current password, kept the current
   session and invalidated the prior session. PostgreSQL stored a salted hash.
   The deployed browser-to-server TLS path remains a separate check.
+- U006/F13, AT13. Live Django routes were tested against isolated PostgreSQL
+  with a different date and employee outside the selected filters. The linked
+  UTF-8 CSV contains the effective corrected times and both simultaneous
+  status labels. The download link preserves the date range already shown
+  when clicked after a month change. Tests also cover empty exports, invalid
+  dates and access denial without a Manager role.
 - AT06/AT07. The ESP32-S3 build includes monotonic commit-ACK timing and
   backlog count at event creation. The native queue check covers both fields
   across rejection and wraparound. Timing and backlog limits still require
   the classic board under the documented network and workload conditions.
 
-Host/native (24), Django attendance (34), preview (16) and the loopback
+Host/native (24), Django attendance (36), preview (16) and the loopback
 Chromium device checks passed. These runs use synthetic data. No ESP32 serial
 device was present for the hardware acceptance runs.
 

@@ -3,8 +3,8 @@
 <div class="page-heading">
   <h1>{{ title }}</h1>
   {% if section != 'detections' and filter_form.is_valid %}
-    {% if manager_view %}
-      <a class="button secondary" href="{% url 'export_csv' %}?{{ request.GET.urlencode }}">{% include 'frontend/components/icon.html' with name='download' %}Xuất CSV</a>
+    {% if export_url %}
+      <a class="button secondary" href="{{ export_url }}">{% include 'frontend/components/icon.html' with name='download' %}Xuất CSV</a>
     {% else %}
       <a class="button primary" href="{% url 'correction_new' %}">Đề nghị hiệu chỉnh</a>
     {% endif %}

@@ -8,12 +8,14 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import connection, IntegrityError
 from django.test import Client, TransactionTestCase, override_settings
 from django.utils import timezone
+from django.utils.html import escape
 from fastapi.testclient import TestClient
 from PIL import Image
 from psycopg.conninfo import make_conninfo
@@ -122,6 +124,49 @@ class PipelineTests(TransactionTestCase):
         rows = list(csv.reader(StringIO(self.client.get('/manager/attendance/export.csv', self.filters).content.decode())))
         self.assertEqual(rows[1][3:5], [row['check_in'],row['check_out']])
         self.assertEqual(rows[1][5], '; '.join(row['statuses']))
+
+    def test_export_matches_filtered_effective_attendance(self):
+        self.assertEqual(self.send().status_code, 201)
+        for changes in [
+            {'detection_id': 'checkout', 'detected_at': self.end.isoformat()},
+            {'detection_id': 'next-day', 'detected_at': (self.start + timedelta(days=1)).isoformat()},
+            {'detection_id': 'other-employee', 'employee_id': 'other'},
+        ]:
+            self.assertEqual(self.send(self.metadata(**changes)).status_code, 201)
+        self.worker.name = 'Nguyễn Hà'
+        self.worker.save(update_fields=['name'])
+        record = Attendance.objects.get(employee=self.worker, work_date=self.day)
+        direct_edit(self.manager, self.worker, self.day, self.start + timedelta(minutes=1),
+                    self.end - timedelta(minutes=1), 'Hiệu chỉnh đã xác minh', record.version)
+
+        page = self.client.get('/manager/attendance/', self.filters)
+        self.assertContains(page, 'Nguyễn Hà')
+        self.assertContains(page, 'Đi muộn')
+        self.assertContains(page, 'Về sớm ước tính')
+        self.assertContains(page, 'Đã hiệu chỉnh')
+        url = '/manager/attendance/export.csv?' + urlencode(self.filters)
+        self.assertContains(page, f'href="{escape(url)}"')
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'text/csv; charset=utf-8')
+        rows = list(csv.reader(StringIO(response.content.decode('utf-8'))))
+        self.assertEqual(rows, [
+            ['Employee ID', 'Name', 'Date', 'Check-in', 'Check-out', 'Status'],
+            ['worker', 'Nguyễn Hà', self.day.isoformat(), '08:31:00', '17:29:00', 'Đi muộn; Về sớm ước tính'],
+        ])
+
+    def test_export_link_keeps_default_date_range_across_month_change(self):
+        last_day = (self.day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        filters = {'from': last_day.replace(day=1).isoformat(), 'to': last_day.isoformat(), 'employee_id': ''}
+        url = '/manager/attendance/export.csv?' + urlencode(filters)
+        with patch('attendance.forms.timezone.localdate', return_value=last_day):
+            page = self.client.get('/manager/attendance/')
+        self.assertContains(page, f'href="{escape(url)}"')
+        with patch('attendance.forms.timezone.localdate', return_value=last_day + timedelta(days=1)):
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Disposition'],
+                         f'attachment; filename="attendance-{filters["from"]}-{filters["to"]}.csv"')
 
     def test_concurrent_retry_and_content_conflicts_never_double_count(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
