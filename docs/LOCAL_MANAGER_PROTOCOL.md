@@ -14,6 +14,9 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
    `employee_id`, `employee_version`, `template_version`, and `gallery_revision`.
    Server validates current authority and snapshot versions, consumes the challenge,
    and returns a device-bound session token. No server face recognition occurs.
+   The local browser's `/preview.jpg` shows recent JPEGs during login or delete
+   reauthentication. It requires the bound browser cookie and a local-control
+   header, serves only frames taken after the challenge, and never renews it.
 3. `/v2/manager/employees` accepts `device_id`, `session_token` and returns active
    names, domain roles, versions and usernames, without biometric data. Successful
    explicit operations extend idle expiry to 180 seconds; browser status polling

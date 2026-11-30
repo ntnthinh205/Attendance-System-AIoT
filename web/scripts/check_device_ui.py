@@ -1,6 +1,7 @@
 """Exercise the shipped local and USB interfaces at phone widths with simulated data."""
 
 import os
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -28,6 +29,12 @@ def local_workflow(browser):
     errors = []
     failed_challenges = set()
     retry_message = 'Chưa thể bắt đầu xác thực. Hãy thử lại.'
+    photo = BytesIO()
+    sample = Image.new('RGB', (320, 240), '#294d45')
+    draw = ImageDraw.Draw(sample)
+    draw.ellipse((123, 35, 197, 118), fill='#9ed6c4')
+    draw.rounded_rectangle((97, 132, 223, 215), radius=25, fill='#9ed6c4')
+    sample.save(photo, 'JPEG')
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('dialog', lambda dialog: dialog.accept())
 
@@ -37,6 +44,11 @@ def local_workflow(browser):
             return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
         if path == '/status':
             return route.fulfill(json=board)
+        if path == '/preview.jpg':
+            assert route.request.headers['x-local-control'] == '1'
+            if board['mode'] not in ('authenticating', 'reauthenticating'):
+                return route.fulfill(status=403)
+            return route.fulfill(body=photo.getvalue(), content_type='image/jpeg')
         fields = route.request.post_data_json
         action = fields['action']
         assert route.request.headers['x-local-control'] == '1'
@@ -88,6 +100,7 @@ def local_workflow(browser):
     page.route(origin + '/**', respond)
     page.goto(origin)
     expect(page.locator('#start')).to_be_enabled()
+    expect(page.locator('#camera-preview')).to_be_hidden()
     capture(page, 'thiet-bi-01-diem-danh')
     page.locator('#start').click()
     expect(page.locator('#message')).to_have_text(retry_message)
@@ -95,10 +108,13 @@ def local_workflow(browser):
     expect(page.locator('#start')).to_be_enabled()
     page.locator('#start').click()
     expect(page.locator('#verify')).to_be_disabled()
+    expect(page.locator('#camera-preview')).to_be_visible()
+    page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
     capture(page, 'thiet-bi-02-xac-thuc')
     board['face_ready'] = True
     page.locator('#verify').click()
     expect(page.locator('#roster')).to_contain_text('Lê Minh An')
+    expect(page.locator('#camera-preview')).to_be_hidden()
     expect(page.locator('#editor')).to_be_hidden()
     capture(page, 'thiet-bi-03-danh-sach')
     page.locator('#new').click()
@@ -142,6 +158,7 @@ def local_workflow(browser):
     expect(delete_employee).to_be_enabled()
     delete_employee.click()
     expect(page.locator('#mode')).to_have_text('Xác thực lại')
+    expect(page.locator('#camera-preview')).to_be_visible()
     expect(page.locator('#remove')).to_be_hidden()
     board['face_ready'] = True
     page.locator('#verify').click()
@@ -194,7 +211,7 @@ def camera_workflow(browser):
     expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
     capture(page, 'camera-02-da-dong-bo')
     device.update(last_ack_id='another-event', local_ip='192.0.2.11')
-    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.11/')
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.11/?from=camera')
     expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
     result.update(status='unknown', event_status='saved', event_id='review-2')
     device.update(wifi=False, pending_events=2)
@@ -210,7 +227,7 @@ def camera_workflow(browser):
     capture(page, 'camera-07-hang-doi-day')
     result.update(event_status='none')
     device.update(wifi=True, local_ip='192.0.2.12')
-    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.12/')
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.12/?from=camera')
     expect(page.locator('#device')).to_have_text('Hàng đợi đã đầy. Chưa lưu lượt nhận diện mới.')
     quality.update(accepted=False, status='multiple_faces')
     expect(page.locator('#quality')).to_have_text('Mỗi lần chỉ một người đứng trước camera.')
@@ -228,7 +245,7 @@ def camera_workflow(browser):
     device.update(mode='manager', last_sync_error='none')
     expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
     device.update(mode='attendance', local_ip='192.0.2.13')
-    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.13/')
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.13/?from=camera')
     expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
     result.update(event_status='saved', event_id='review-4')
     expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
@@ -240,11 +257,52 @@ def camera_workflow(browser):
     frame.unlink()
 
 
+def return_workflow(browser):
+    page = browser.new_page(viewport={'width': 360, 'height': 740})
+    viewer = 'http://127.0.0.1:8765'
+    edge = 'http://192.0.2.10'
+    board = {'mode': 'manager'}
+    fail_exit = True
+
+    def respond(route):
+        path = urlparse(route.request.url).path
+        if path == '/':
+            return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
+        if path == '/status':
+            return route.fulfill(json=board)
+        assert route.request.post_data_json == {'action': 'exit'}
+        if fail_exit:
+            return route.fulfill(status=409, json={})
+        board['mode'] = 'attendance'
+        return route.fulfill(json=board)
+
+    page.route(edge + '/**', respond)
+    page.route(viewer + '/', lambda route: route.fulfill(
+        content_type='text/html; charset=utf-8',
+        body=f'<a referrerpolicy="origin" href="{edge}/?from=camera">Quản lý</a>'))
+    page.goto(viewer)
+    page.get_by_role('link', name='Quản lý').click()
+    page.locator('#exit').click()
+    expect(page.locator('#message')).to_contain_text('Chưa thể thực hiện')
+    expect(page).to_have_url(edge + '/?from=camera')
+    fail_exit = False
+    page.locator('#exit').click()
+    expect(page).to_have_url(viewer + '/')
+
+    board['mode'] = 'manager'
+    page.goto(edge)
+    page.locator('#exit').click()
+    expect(page.locator('#start')).to_be_enabled()
+    expect(page).to_have_url(edge + '/')
+    page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         executable = os.environ.get('CHROMIUM_EXECUTABLE')
         browser = playwright.chromium.launch(executable_path=executable, args=['--no-proxy-server'])
         local_workflow(browser)
         camera_workflow(browser)
+        return_workflow(browser)
         browser.close()
-    print('PASS: local controls (360 px) and camera feedback (320 px).')
+    print('PASS: local controls and return to attendance (360 px), camera feedback (320 px).')

@@ -1,28 +1,34 @@
-# Verified HTTPS setup
+# Cấu hình HTTPS cho hệ thống điểm danh
 
-Requirements: N15, C17, AT10–AT11 (SRS pp. 32, 35). Both the device API and
-attendance website use direct TLS in their existing Uvicorn processes. There is
-no additional proxy or recognition service. This source configuration is not
-evidence of a successful deployed TLS handshake; verify the complete path after
-rollout on the ESP32-S3 acceptance board.
+Theo N15, C17 và AT10–AT11 trong SRS, API thiết bị và website dùng TLS trực
+tiếp qua Uvicorn. Kiểm tra chứng chỉ trên máy tính trước, sau đó kiểm tra
+kết nối thực tế giữa ESP32-S3 và máy chủ khi nghiệm thu.
 
-Use an existing publicly trusted server certificate for Internet deployment.
-For this laptop's development network, reserve a stable address in the router,
-then create a development CA and certificate with that address in its SAN:
+## 1. Chuẩn bị chứng chỉ
+
+Khi triển khai qua Internet, dùng chứng chỉ máy chủ do một CA được tin cậy
+công khai cấp. Khi phát triển trong LAN, đặt IP ổn định cho máy chạy API rồi
+tạo CA và chứng chỉ phát triển. Thay `YOUR_STABLE_LAN_IP` bằng IP của máy đó.
 
 ```bash
 .venv/bin/python -m host.dev_tls --host YOUR_STABLE_LAN_IP
 ```
 
-The helper requires OpenSSL, includes localhost/127.0.0.1, refuses to overwrite an
-existing directory, keeps private keys under ignored `var/tls/`, and does not
-install trust on your computer. Repeat `--host` to include a stable DNS name.
-Keep `ca.key` and `server.key` private. Distribute only `ca.crt` to clients you
-control. Certificates expire (90-day server, 365-day CA); renew before expiry,
-preserve the existing CA deliberately, and update the board if changing its CA.
+Lệnh cần OpenSSL và tự thêm `localhost`, `127.0.0.1` vào danh sách tên
+hoặc địa chỉ hợp lệ của chứng chỉ (SAN). Có thể lặp lại `--host` để thêm
+tên DNS. Lệnh giữ nguyên thư mục chứng chỉ đã tồn tại và lưu tệp mới trong
+`var/tls/` theo mặc định. Bạn tự thêm CA vào danh sách tin cậy trên các
+máy cần truy cập.
 
-Add these values to the existing root `.env`, preserving database credentials,
-device binding and Django secret:
+Giữ riêng `ca.key` và `server.key`. Chỉ gửi chứng chỉ CA công khai
+`ca.crt` cho các máy bạn quản lý. Chứng chỉ phát triển của máy chủ có hạn
+90 ngày và CA có hạn 365 ngày. Gia hạn trước khi hết hạn. Nếu thay CA,
+cập nhật CA trên thiết bị và các máy truy cập.
+
+## 2. Cấu hình máy chủ và ESP32-S3
+
+Điền đường dẫn chứng chỉ vào `.env` ở thư mục gốc. Giữ các giá trị hiện
+có của cơ sở dữ liệu, thiết bị và khóa bí mật Django.
 
 ```dotenv
 TLS_CERT_FILE=var/tls/server.crt
@@ -31,8 +37,8 @@ DJANGO_DEBUG=0
 DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,YOUR_STABLE_LAN_IP
 ```
 
-In private `esp32s3-firmware/edge_config.json`, preserve Wi-Fi credentials/token and
-locked matching policy; update only the connection settings:
+Trong `esp32s3-firmware/edge_config.json`, giữ Wi-Fi, token và thiết lập
+so khớp. Chỉnh các trường kết nối sau trong tệp JSON hiện có.
 
 ```json
 "server_url": "https://YOUR_STABLE_LAN_IP:8766",
@@ -40,18 +46,22 @@ locked matching policy; update only the connection settings:
 "allow_http_development": false
 ```
 
-`server_ca_path` is relative to the private configuration file. Leave it empty
-for a certificate chaining to the ESP-IDF public root bundle. Only public CA
-certificates are embedded; never use a private key file. The firmware verifies
-the certificate chain and URL hostname/IP, with redirects disabled. Using a
-different IP requires a certificate containing that IP and a rebuilt board URL.
-On cold boot the device starts SNTP when Wi-Fi gets an IP. Provide network access
-to `pool.ntp.org` so the firmware can verify certificate validity dates before
-its first HTTPS request. Until it has a usable clock, the camera can recognize
-faces and shows that it cannot save new events. Existing events stay pending.
+`server_ca_path` là đường dẫn tương đối tính từ tệp cấu hình thiết bị.
+Có thể để trống khi chứng chỉ máy chủ thuộc chuỗi tin cậy trong bộ CA
+công khai của ESP-IDF. Khi dùng CA riêng, chỉ nhúng chứng chỉ CA công khai.
+Firmware xác minh chuỗi chứng chỉ và tên máy hoặc IP trong URL. Nếu IP
+máy chủ đổi, cập nhật SAN của chứng chỉ và biên dịch lại firmware với URL mới.
 
-After applying the canonical migrations/provisioning and exporting the gallery,
-build the updated firmware and run each program in a separate terminal:
+Khi ESP32-S3 khởi động và nhận IP qua Wi-Fi, thiết bị dùng SNTP để đồng bộ
+giờ. Cho phép thiết bị truy cập `pool.ntp.org` để kiểm tra hạn chứng chỉ
+trước khi gửi yêu cầu HTTPS. Trong lúc chờ giờ, camera vẫn có thể nhận
+diện và báo rằng lượt mới chưa thể lưu. Các bản ghi đang chờ vẫn được giữ.
+
+## 3. Khởi động và kiểm tra
+
+Sau khi chạy migration, thiết lập Quản lý ban đầu nếu cần và xuất thư viện
+khuôn mặt, biên dịch firmware. Chạy từng dịch vụ sau trong một cửa sổ dòng
+lệnh riêng. [Hướng dẫn cài đặt](SETUP.md)
 
 ```bash
 ./run-local.sh api
@@ -59,29 +69,31 @@ build the updated firmware and run each program in a separate terminal:
 ./run-local.sh retention
 ```
 
-The website binds loopback by default. To access it from the LAN, explicitly use
-`./run-local.sh web --host 0.0.0.0` and include that address in allowed hosts and
-the certificate. Uvicorn does not trust client proxy headers. HTTPS launch sets
-secure session/CSRF cookies and Django's HTTPS redirect. Built-in static serving
-exposes application assets only; private detection images still require the
-Manager-authorized view. The retention process must run alongside the services.
+Website chỉ lắng nghe trên máy đang chạy theo mặc định. Để truy cập
+trong LAN, chạy `./run-local.sh web --host 0.0.0.0` và cấu hình IP hoặc
+tên DNS mà trình duyệt dùng trong chứng chỉ và `DJANGO_ALLOWED_HOSTS`.
+Khi chạy HTTPS, Django bật cookie phiên và CSRF dạng Secure. Ảnh nhận
+diện riêng tư được phục vụ qua trang yêu cầu quyền Quản lý. Giữ tiến trình
+xóa ảnh hết hạn chạy cùng các dịch vụ.
 
-For verification use the CA explicitly, without an insecure bypass:
+Kiểm tra chứng chỉ bằng CA tin cậy.
 
 ```bash
 curl --cacert var/tls/ca.crt https://127.0.0.1:8766/health
 curl --cacert var/tls/ca.crt -I https://127.0.0.1:8000/login/
 ```
 
-Import `ca.crt` into your browser/OS trust store if you choose to trust this
-development CA, then open `https://127.0.0.1:8000/login/`. Do not click through a
-certificate error as acceptance evidence. Hostname mismatch and untrusted/expired
-certificates must fail. A publicly trusted deployment avoids distributing a
-private development CA. LAN-only verification does not prove the SRS cross-network
-Internet acceptance scenario.
+Sau khi thêm `ca.crt` vào danh sách tin cậy của trình duyệt hoặc hệ điều
+hành, mở trang đăng nhập. Khi sai tên máy, chứng chỉ hết hạn hoặc CA
+chưa được tin cậy, trình duyệt phải từ chối kết nối. Nghiệm thu WAN cần
+kiểm tra đường truyền qua các mạng theo SRS.
+[Trang đăng nhập](https://127.0.0.1:8000/login/)
 
-An explicit HTTP development run is available with `--allow-http` only when both
-TLS variables are unset. HTTP firmware builds additionally require
-`allow_http_development: true`. These switches never disable TLS validation for
-HTTPS. HTTP runs, the read-only USB viewer and the private LAN local-control page
-must not be presented as Edge–Server/Web HTTPS acceptance.
+## 4. HTTP trong môi trường phát triển
+
+Chỉ dùng tùy chọn `--allow-http` khi cần chạy thử qua HTTP và cả
+`TLS_CERT_FILE` lẫn `TLS_KEY_FILE` đều chưa được đặt. Để biên dịch firmware
+kết nối HTTP, cấu hình thiết bị cũng cần `allow_http_development: true`.
+Các tùy chọn này vẫn giữ xác minh chứng chỉ đối với kết nối HTTPS.
+Trình xem USB và trang điều khiển nội bộ dùng địa chỉ riêng. Các phép
+kiểm nghiệm thu Edge–Server và website phải chạy qua HTTPS.

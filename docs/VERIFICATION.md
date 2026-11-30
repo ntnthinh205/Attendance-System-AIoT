@@ -7,6 +7,21 @@
   Manager roster after a failed delete attempt with a usable session.
   The simulated 360 px browser test checks both recovery paths and retries.
   A physical device is needed to verify capture and attendance at mode boundaries.
+- U007/N16/C12/C17, AT04. A physical ESP32-S3 test at 360 px opened the
+  Manager authentication page from the USB viewer in the same browser tab.
+  The page rendered fresh camera JPEGs, rejected requests without the bound
+  cookie or local-control header, and stopped the preview on return to
+  attendance. The browser fixture also covers the confirm and reauthentication
+  screens with simulated recognition results.
+- U007/N16/C12, AT04. Chromium at 360 px on the physical ESP32-S3 verified
+  that exiting face authentication restores attendance and returns to the
+  live USB camera in the same tab. The browser fixture verifies exit from an
+  authenticated Manager session, failed exit, and direct entry to the board.
+- The optional USB viewer Manager demo exercises the local UI for U002/U007/F03
+  on loopback with sample data. Chromium at 360 px with fake USB telemetry
+  verified one-face entry without an embedding or identity match,
+  add/edit/deactivate, and isolation between tabs. The physical ESP32-S3 supplied
+  fresh JPEGs and face-count telemetry; the demo does not count toward AT04.
 - C12, AT04. The firmware serializes Manager Mode entry with local queue
   insertion. At exit, older frames stay ineligible. The simulated viewer
   checks that a paused frame cannot display a save confirmation after exit
@@ -27,6 +42,15 @@
   wait for a usable clock. The 320 px browser test exercises the missing-clock
   warning and its transition to a saved event with simulated device input.
   Cold boot and expired-certificate rejection still need a physical-board run.
+- C06/C07/C17/C18, AT05/AT07/AT10. USB logs from the running board reported
+  `mbedtls_ssl_setup` error `-0x008D` (allocation failure before the handshake).
+  The replacement build allocates mbedTLS buffers in PSRAM. On 30 November 2026,
+  the live partition table matched the build, and an application-only flash at
+  `0x10000` passed the written-data hash check. The user waived the RAM-only
+  pending records before flashing. The board served the new Vietnamese local
+  interface, streamed camera frames, received a Manager challenge over HTTPS
+  and reported an ACK for legacy records with the queue at zero. A fresh
+  JPEG upload and measured memory margins remain to be verified.
 - AT08. Isolated PostgreSQL and private image storage exercised 100 identical
   retries after a committed response was discarded by the test. One original
   event, JPEG and attendance count remained. Conflicting JPEG contents and

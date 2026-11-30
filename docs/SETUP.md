@@ -1,36 +1,31 @@
-# Configure and run the project
+# Cài đặt hệ thống điểm danh AIoT lần đầu
 
-All commands below start at the repository root. The same commands apply after
-the refactor; old Python script entry points also remain supported.
+Thực hiện các bước theo thứ tự tại thư mục gốc có `run-local.sh`. Sau khi
+cài xong, dùng [README](../README.md) cho mỗi lần khởi động. Nếu chỉ muốn
+xem website bằng dữ liệu mẫu, mở [phần chạy bản xem thử](#ban-xem-thu).
+Bạn có thể chuẩn bị máy chủ và biên dịch firmware trước khi kết nối ESP32-S3.
 
-The canonical V3 pipeline is currently implemented in source and awaiting complete
-build/test/live verification. Follow [PIPELINE_PROGRESS.md](PIPELINE_PROGRESS.md)
-for evidence; an old running process or earlier build does not run these changes.
+## 1. Chuẩn bị môi trường
 
-## 1. Existing setup or first setup?
-
-If this laptop already has `.env`, `.venv/`, `esp32s3-firmware/edge_config.json`,
-`faces.json` and database records, **keep them**. Do not copy example files over
-existing files, regenerate working device tokens, reset an account or delete a
-Docker volume just to restart the project.
-
-For a new computer you need Python 3.12+, Python venv support, Docker with Compose,
-and access to your existing face/config data when appropriate. Firmware builds
-add ESP-IDF 6.1 and its S3 tools. Native regression tests need a C++17 compiler.
+Máy cài mới cần Python 3.12 trở lên, mô-đun `venv`, Docker và Docker Compose.
+Biên dịch firmware cần ESP-IDF 6.1 cùng bộ công cụ ESP32-S3. Kiểm thử C++ cần
+trình biên dịch hỗ trợ C++17.
 
 ```bash
 cd /path/to/Attendance-System-AIoT
-python3 -m venv .venv                 # First setup only
+python3 -m venv .venv                 # Chỉ tạo lần đầu
 .venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env                 # Only if .env does not already exist
+test -e .env || cp .env.example .env
 ```
 
-On this laptop the repository is `/home/quyen/Code/Attendance-System-AIoT`.
+Thay `/path/to/Attendance-System-AIoT` bằng đường dẫn trên máy của bạn. Khi
+cập nhật hệ thống đang dùng, giữ các tệp `.env`, `edge_config.json`,
+`faces.json`, chứng chỉ và dữ liệu PostgreSQL hiện có.
 
-## 2. Database and website configuration
+## 2. Cấu hình PostgreSQL và website
 
-Edit the root `.env`. This is the structure, not a command to replace existing
-working credentials:
+Chỉnh `.env` ở thư mục gốc. Giá trị bắt đầu bằng `YOUR_` là chỗ điền, cần
+thay bằng thông tin của hệ thống.
 
 ```dotenv
 POSTGRES_DB=attendance
@@ -46,28 +41,34 @@ TLS_KEY_FILE=var/tls/server.key
 DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,YOUR_STABLE_LAN_IP
 ```
 
-Generate a secret for a **new** environment with:
+Tạo khóa bí mật Django cho môi trường mới bằng lệnh sau.
 
 ```bash
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-The password in `DATABASE_URL` must match the initialized database. Use URL
-encoding if the password has URL-reserved characters. Changing
-`POSTGRES_PASSWORD` does not reset the password in an existing PostgreSQL volume.
-If you change the published port, update both `POSTGRES_PORT` and `DATABASE_URL`.
+Mật khẩu trong `DATABASE_URL` phải khớp mật khẩu thật của PostgreSQL. Mã hóa
+các ký tự đặc biệt theo cú pháp URL khi điền vào chuỗi kết nối. Với cơ sở dữ
+liệu đã khởi tạo, việc đổi `POSTGRES_PASSWORD` trong `.env` không đặt lại mật
+khẩu trong PostgreSQL. Nếu đổi cổng, cập nhật cả `POSTGRES_PORT` và
+`DATABASE_URL`.
 
-`run-local.sh` loads `.env` automatically. Django reads `DATABASE_URL` and
-`DJANGO_SECRET_KEY`; FastAPI uses the same `DATABASE_URL`. Docker publishes its
-PostgreSQL port on loopback and stores records in a named persistent volume.
-Configure certificates and client trust using [HTTPS.md](HTTPS.md) before normal
-API/Web launch. The launcher requires a matching TLS certificate/key; it does not
-silently fall back to HTTP.
+`run-local.sh` tự đọc `.env`. Django và FastAPI dùng chung `DATABASE_URL`.
+Docker mở cổng PostgreSQL trên `127.0.0.1` và lưu dữ liệu trong một volume.
+Đặt trước IP LAN ổn định cho máy chạy API. Sau khi tạo môi trường Python,
+chuẩn bị chứng chỉ HTTPS và thêm CA vào danh sách tin cậy của trình duyệt.
+Dùng cùng IP LAN khi tạo chứng chỉ và khi điền `server_url` ở bước 3.
+[Hướng dẫn HTTPS](HTTPS.md)
 
-## 3. Device/API configuration
+## 3. Cấu hình thiết bị và API
 
-On first setup only, copy `esp32s3-firmware/edge_config.example.json` to
-`esp32s3-firmware/edge_config.json`. Edit that private file:
+Tạo tệp cấu hình thiết bị từ mẫu nếu chưa có.
+
+```bash
+test -e esp32s3-firmware/edge_config.json || cp esp32s3-firmware/edge_config.example.json esp32s3-firmware/edge_config.json
+```
+
+Chỉnh tệp riêng `esp32s3-firmware/edge_config.json` theo mẫu sau.
 
 ```json
 {
@@ -82,32 +83,32 @@ On first setup only, copy `esp32s3-firmware/edge_config.example.json` to
 }
 ```
 
-Use `hostname -I` to inspect the computer's addresses and select the LAN address
-reachable by the board, not a Docker bridge address. The board cannot reach your
-laptop through `localhost`. An IP change after switching Wi-Fi can break event
-uploads even while USB preview and local recognition continue working.
+Dùng `hostname -I` để xem địa chỉ của máy chạy API. Trong `server_url`,
+điền địa chỉ LAN mà ESP32-S3 có thể truy cập. Giữ `127.0.0.1` cho kết nối
+PostgreSQL và các trang chỉ mở trên chính máy tính. `0.0.0.0` là địa chỉ
+API lắng nghe, còn thiết bị kết nối qua IP LAN cụ thể. Có thể đặt IP cố
+định cho máy chủ bằng tính năng cấp phát DHCP theo địa chỉ MAC trên bộ định tuyến.
 
-Keep the existing token when reconnecting an already flashed board. For a new
-installation, generate a random token and use the same value for server and build.
-The Wi-Fi/URL/token are **embedded during firmware build**: editing JSON alone
-does not change a running board. Rebuild/reflash when those settings change.
+Trong `.env`, đặt `EDGE_DEVICE_ID` bằng địa chỉ MAC Wi-Fi của ESP32-S3,
+viết thường và bỏ dấu hai chấm. API dùng mã này khi nhận ảnh điểm danh
+và khi xử lý các thao tác Quản lý tại chỗ.
 
-Only the device-facing `server_url` uses the computer's LAN address. PostgreSQL's
-`127.0.0.1:55432`, the local website/viewer addresses, and the API's `0.0.0.0`
-listener serve different purposes; do not replace them with the LAN IP. The
-private JSON is the single source for the URL embedded by the firmware generator.
-To keep that URL stable across reconnects, reserve the computer's LAN address in
-the router's DHCP configuration, or update/rebuild/reflash after an address change.
+Giữ token đang dùng nếu kết nối lại thiết bị đã nạp firmware. Với cấu hình
+mới, tạo token ngẫu nhiên và dùng cùng một giá trị khi chạy API và biên dịch
+firmware. Wi-Fi, URL và token được nhúng lúc biên dịch. Sau khi đổi các giá
+trị này, cần biên dịch và nạp lại ứng dụng để thiết bị dùng cấu hình mới.
 
-SRS acceptance and deployment require certificate-verified HTTPS for device/server/web. Do not
-disable certificate verification. Keep the local control/viewer off the Internet.
+SRS yêu cầu xác minh chứng chỉ HTTPS cho kết nối thiết bị với máy chủ và
+kết nối web. Giữ trang điều khiển tại chỗ và trình xem camera trong mạng
+nội bộ. Thư viện khuôn mặt hiện có được nhập từ `faces.json` một lần.
+Quản lý nhân viên mới qua trang Quản lý tại thiết bị, sau khi xác thực
+khuôn mặt. Trình xem USB chỉ hiển thị hình ảnh và kết quả nhận diện.
 
-Do not create fake identity records or overwrite `faces.json`. Existing registered
-templates are imported from this file once. New employee management uses only the
-ESP32's face-authenticated local Manager page and commits to PostgreSQL. The USB
-viewer has no enrollment endpoint and does not read a local roster.
+<a id="4-start-the-database-and-apply-schema-changes"></a>
 
-## 4. Start the database and apply schema changes
+## 4. Khởi động cơ sở dữ liệu và thiết lập Quản lý
+
+Với cơ sở dữ liệu đang dùng, sao lưu trước khi áp dụng migration mới.
 
 ```bash
 docker compose --env-file .env up -d --wait postgres
@@ -115,100 +116,52 @@ docker compose --env-file .env up -d --wait postgres
 ./run-local.sh manage check
 ```
 
-Back up an existing PostgreSQL database before applying new migrations. These
-migrations are additive; never reset the database or delete its Docker volume.
-Import the existing gallery once, then explicitly link the initial Manager:
+Nếu cơ sở dữ liệu đã có nhân viên và Quản lý, chuyển sang bước biên dịch
+khi cần cập nhật firmware, hoặc chạy các dịch vụ theo README.
+
+Với cơ sở dữ liệu mới dùng cho điểm danh thật, cần một thư viện khuôn
+mặt hợp lệ đã có mẫu của người sẽ làm Quản lý đầu tiên. Đặt thư viện
+đã được cấp quyền sử dụng tại `esp32s3-firmware/faces.json` rồi nhập một lần.
 
 ```bash
 ./run-local.sh manage import_face_gallery
-./run-local.sh manage bootstrap_manager --employee-id ENROLLED_EMPLOYEE_ID --username EXISTING_USERNAME
-./run-local.sh manage export_gallery
 ```
 
-The bootstrap requires a named existing active account and an explicitly selected
-enrolled person. It preserves passwords and account flags and refuses a second
-initial Manager. For a new dedicated boss account, use the explicitly chosen
-enrolled Employee ID and let the command prompt privately for a password:
+Một kho mã mới và cơ sở dữ liệu trống chưa cung cấp mẫu khuôn mặt ban đầu.
+Chuẩn bị thư viện hợp lệ trước khi làm tiếp bước thiết lập Quản lý.
+
+Chọn **một** cách liên kết tài khoản với nhân viên đã nhập. Nếu nhân viên
+đã có tài khoản đang hoạt động, chạy lệnh sau và thay hai giá trị mẫu.
+
+```bash
+./run-local.sh manage bootstrap_manager --employee-id ENROLLED_EMPLOYEE_ID --username EXISTING_USERNAME
+```
+
+Nếu cần tạo tài khoản mới, dùng lệnh sau. Lệnh sẽ hỏi mật khẩu trực tiếp.
 
 ```bash
 ./run-local.sh manage bootstrap_manager --employee-id CHOSEN_EMPLOYEE_ID --username boss --create-user
 ```
 
-Account creation and Manager linkage commit together or roll back together. The
-new account has no Django staff/superuser privilege; no existing password is
-reset. Do not infer the mapping from a staff flag or choose the first
-face automatically. Live web login requires an active linked Employee; Manager authority
-comes from that Employee's domain role. Demo credentials do not work here.
+Thay mã mẫu bằng mã nhân viên đã có trong thư viện. Lệnh thiết lập một
+Quản lý đầu tiên. Tài khoản mới và liên kết Quản lý được lưu trong cùng
+một giao dịch. Website cấp quyền dựa trên vai trò của nhân viên đang
+hoạt động đã liên kết với tài khoản.
 
-## 5. Start each program in its own terminal
+<a id="6-build-the-esp32-s3-firmware"></a>
 
-Reuse an already running instance. Check `ss -ltnp` if a port is occupied; do not
-kill unrelated processes or change ports blindly.
+## 5. Xuất thư viện, biên dịch và nạp firmware ESP32-S3
 
-Terminal 1 — device API, required for gallery updates and event uploads:
+Nếu ESP32-S3 đã được nạp đúng phiên bản và cấu hình hiện tại, chuyển sang bước 6.
 
-```bash
-./run-local.sh api
-```
+Nếu kho mã từng có thư mục `esp32s3-test/`, kiểm tra các tệp riêng
+`edge_config.json`, `faces.json` và `gallery_snapshot.bin` đã nằm trong
+`esp32s3-firmware/`. Giữ nội dung và quyền truy cập khi di chuyển các tệp
+còn sót lại. Bộ nhớ đệm ESP-IDF chứa đường dẫn tuyệt đối. Giữ các bản sao
+firmware đã lưu riêng và để lệnh biên dịch tạo lại bộ nhớ đệm trong
+`esp32s3-firmware/build/` nếu đường dẫn dự án đã đổi.
 
-Terminal 2 — real-data website:
-
-```bash
-./run-local.sh web
-```
-
-Terminal 3 — USB viewer, when a board is physically connected:
-
-```bash
-.venv/bin/python -m serial.tools.list_ports
-./run-local.sh viewer --port /dev/ttyACM0
-```
-
-Terminal 4 — image deadline worker (keep running while images are stored):
-
-```bash
-./run-local.sh retention
-```
-
-Use the actual serial port. If Ubuntu denies access, grant your account access to
-that **specific device**, then let the viewer reconnect:
-
-```bash
-sudo setfacl -m u:"$USER":rw /dev/ttyACM0
-```
-
-Device permissions may need to be granted again after unplug/replug. Only one
-program should own the USB port; stop the viewer before flashing or monitoring.
-
-| Open | Purpose |
-|---|---|
-| https://127.0.0.1:8000/login/ | Log in with your real linked account |
-| https://127.0.0.1:8000/manager/detections/ | Manager-only recognized/Unknown history and private images |
-| https://127.0.0.1:8000/manager/attendance/ | Manager attendance, edits/audit, correction decisions and CSV |
-| https://127.0.0.1:8000/me/attendance/ | Own attendance and correction requests |
-| https://127.0.0.1:8766/health | API process health; not proof of board connectivity |
-| https://127.0.0.1:8766/docs | Device API documentation; Authorize with the private API token |
-| http://127.0.0.1:8765/ | Read-only camera/quality/board-result viewer |
-| http://ESP32_LAN_IP/ | Local Manager face authentication, employee management and gallery synchronization |
-
-`./run-local.sh api` uses `python -m host.api`. `viewer` uses
-`python -m host.viewer`. The launcher loads environment settings first, so prefer
-it over direct Python commands when running real services.
-`web` launches the existing Django ASGI application through Uvicorn with TLS and
-application static assets. Trust the development CA in the browser first, without
-clicking through certificate errors. Website remains loopback unless you explicitly
-pass `--host 0.0.0.0` and configure the certificate/allowed hosts for LAN access.
-
-## 6. Build the ESP32-S3 firmware
-
-For an existing checkout renamed from `esp32s3-test/`, move the private
-`edge_config.json`, `faces.json` and `gallery_snapshot.bin` into the new project
-directory if Git left them behind. Preserve their contents and file permissions.
-ESP-IDF build caches store absolute paths. Keep any separately retained flash
-images and let the build command create a fresh cache under `esp32s3-firmware/build/`.
-
-Skip installing tools if `.tools/esp-idf/` and the matching Python/tool environment
-already exist. First-time installation from the repository root:
+Cài bộ công cụ một lần nếu chưa có `.tools/esp-idf/` và môi trường tương ứng.
 
 ```bash
 mkdir -p .tools
@@ -217,69 +170,115 @@ git clone --depth 1 --branch v6.1 --recurse-submodules --shallow-submodules \
 IDF_TOOLS_PATH="$PWD/.tools/espressif" .tools/esp-idf/install.sh esp32s3
 ```
 
-Build without connecting or flashing a board:
+Sau khi thiết lập Quản lý, xuất thư viện từ PostgreSQL, rồi biên dịch.
+Hai lệnh này có thể chạy khi chưa kết nối ESP32-S3.
 
 ```bash
+./run-local.sh manage export_gallery
 ./run-local.sh firmware build
 ```
 
-The launcher activates the sole installed IDF 6.1 Python environment when one
-exists, even if your ordinary shell uses a different Python. If you have several
-IDF environments, explicitly set `IDF_PYTHON_ENV_PATH` to the intended one.
+`run-local.sh` tự kích hoạt môi trường Python của ESP-IDF 6.1 nếu chỉ tìm
+thấy một môi trường phù hợp. Nếu có nhiều môi trường, gán
+`IDF_PYTHON_ENV_PATH` cho đường dẫn muốn dùng.
 
-The build invokes `esp32s3-firmware/tools/prepare_hybrid.py`, which imports
-`host/gallery/` to generate the embedded gallery and private settings under the
-build directory. Configuration/private face files remain at their original paths.
-The initial gallery now comes from `gallery_snapshot.bin`, exported from canonical
-PostgreSQL after provisioning. The build refuses missing, corrupt or incompatible
-snapshots; it does not silently substitute a face JSON file.
+Lệnh biên dịch gọi `esp32s3-firmware/tools/prepare_hybrid.py` để tạo cấu hình
+và thư viện nhúng từ `gallery_snapshot.bin` trong thư mục dự án firmware.
+Tệp này được xuất từ PostgreSQL bằng `export_gallery`. Khi tệp bị thiếu,
+hỏng hoặc không tương thích, lệnh biên dịch sẽ báo lỗi để bạn kiểm tra lại
+thư viện đã xuất.
 
-For the **existing S3 board with this project's partition layout**, stop the viewer
-and update the application only:
+Khi cần nạp, kết nối thiết bị và tìm cổng bằng
+`.venv/bin/python -m serial.tools.list_ports`. Thay `/dev/ttyACM0` trong lệnh
+bằng cổng tìm được. Nếu Ubuntu từ chối quyền truy cập, có thể cấp quyền cho
+đúng cổng bằng `sudo setfacl -m u:"$USER":rw /dev/ttyACM0`. Đóng chương trình
+đang dùng cổng trước khi nạp. Firmware này dùng cấu hình Flash 16 MiB và
+camera, PSRAM theo cấu hình của dự án. Kiểm tra bo mạch tương thích.
+
+Với **thiết bị mới, có thể ghi bảng phân vùng và không có dữ liệu cần giữ**,
+nạp bộ firmware của dự án.
+
+```bash
+./run-local.sh firmware -p /dev/ttyACM0 flash
+```
+
+Với **thiết bị đang dùng bảng phân vùng tương thích của dự án**, nạp riêng
+ứng dụng.
 
 ```bash
 ./run-local.sh firmware -p /dev/ttyACM0 app-flash
-./run-local.sh viewer --port /dev/ttyACM0
 ```
 
-Do not erase flash, alter the partition map or discard pending events. Application
-flashing assumes the compatible layout is already present. Hardware acceptance
-requires physical measurements on ESP32-S3.
-The canonical pipeline changes the snapshot/upload contracts, so an old running
-application must be updated to use V3. Legacy NVS event records are preserved and
-drained through their old endpoint; they are never converted into invented JPEG
-records or given fabricated capture times.
+Kiểm tra bảng phân vùng tương thích trước khi dùng `app-flash`. Giữ nguyên
+bảng phân vùng, NVS và dữ liệu đang chờ gửi. Thiết bị dùng firmware cũ cần
+ứng dụng tương thích với giao thức V3. Bản ghi NVS cũ được gửi qua API
+cũ, giữ nguyên nội dung và thời điểm nếu đã có. Các phép đo nghiệm thu
+phần cứng thực hiện trên ESP32-S3 thật.
 
-## 7. Verify the complete path
+<a id="kiem-tra-lan-chay-dau"></a>
 
-1. Check that API health returns 200 and the website login loads.
-2. Open the viewer. Increasing frame count/fresh images verify USB capture.
-3. Present an already enrolled face. Recognition should report the Edge source;
-   no laptop/server recognition fallback exists.
-4. `clock_unready` means the board must synchronize its calendar clock before a
-   new event can be saved. A local match alone is not a saved attendance event.
-5. A saved JPEG/metadata event enters the bounded PSRAM queue. When connectivity
-   works, the queue drains only after committed server ACKs. Refresh detection
-   history as Manager to verify the same ID and its private image. A failed/full
-   queue is reported honestly and does not overwrite older pending records.
-6. Recognized events with valid capture time contribute to daily min/max. Unknown
-   and legacy unsynced events stay in history and do not generate attendance.
+## 6. Kiểm tra lần chạy đầu tiên
 
-Recognition uses the ESP32's verified canonical gallery. A Manager change can be
-committed on the server while the device still reports gallery application pending;
-use the local page's retry synchronization action. USB preview can work even if the
-device API address, Wi-Fi or token is wrong.
+Chạy theo [quy trình khởi động trong README](../README.md).
 
-On the ESP32 local page, authenticate the selected Manager at the camera, then
-refresh the roster. Add/update requires a fresh employee face capture. Delete
-requires confirmation and a new Manager face authentication for that exact
-employee/version. Attendance pauses throughout these modes, and 180 seconds of
-idle time or an explicit exit returns to attendance. Polling does not extend the
-session. Details: [LOCAL_MANAGER_PROTOCOL.md](LOCAL_MANAGER_PROTOCOL.md).
+1. Kiểm tra API trả HTTP 200 ở `/health` và đăng nhập được bằng tài khoản
+   Quản lý đã thiết lập.
+2. Khi thiết bị đã kết nối USB, mở trình xem. Số khung hình tăng và hình
+   ảnh cập nhật cho thấy USB đang nhận hình.
+3. Đứng trước camera với khuôn mặt đã đăng ký. ESP32-S3 nhận diện tại chỗ.
+   Nếu trình xem báo chưa có giờ chính xác (`clock_unready`), đợi thiết bị
+   đồng bộ giờ trước khi lưu lượt điểm danh mới.
+4. Kiểm tra thông báo lưu trên thiết bị và chờ đồng bộ. Thiết bị giữ ảnh
+   JPEG và dữ liệu lượt nhận diện trong hàng đợi PSRAM. Khi hàng đợi đầy,
+   thiết bị báo lỗi lưu và giữ các bản ghi đang chờ.
+5. Khi có mạng, thiết bị chỉ bỏ một bản ghi khỏi hàng đợi sau khi máy chủ
+   xác nhận đã lưu bản ghi đó (ACK). Đăng nhập vai trò Quản lý và đối chiếu
+   mã lượt nhận diện cùng ảnh trong lịch sử. Trình xem USB vẫn có thể nhận
+   hình khi Wi-Fi, địa chỉ API hoặc token thiết bị chưa đúng.
+6. Kiểm tra giờ vào và giờ ra ước tính theo ngày chụp. Lượt không xác định
+   và bản ghi cũ chưa có giờ chụp chỉ xuất hiện trong lịch sử nhận diện.
 
-## 8. Tests and demo mode
+Để quản lý nhân viên, chọn **Mở điều khiển tại chỗ** từ trình xem camera.
+Trang thiết bị mở trong cùng thẻ trình duyệt. Chọn **Mở chế độ quản lý**
+để xem hình trực tiếp và xác thực khuôn mặt trên cùng trang. Thêm hoặc
+sửa nhân viên cần chụp khuôn mặt mới.
+Ngừng hoạt động cần xác nhận và xác thực lại cho đúng nhân viên và phiên
+bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,
+dùng nút **Đồng bộ lại thiết bị**.
 
-Install existing development dependencies if needed:
+Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng chế độ
+Quản lý. Bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
+và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB. Thiết
+bị cũng trở về chế độ điểm danh sau 180 giây không thao tác.
+Việc trang tự làm mới không kéo dài phiên.
+[Giao thức Quản lý tại chỗ](LOCAL_MANAGER_PROTOCOL.md)
+
+<a id="thu-che-do-quan-ly"></a>
+
+### Thử chế độ Quản lý với camera USB
+
+Đóng trình xem USB đang chạy rồi mở lại với tùy chọn sau. Dùng cổng USB
+của ESP32-S3 đang kết nối.
+
+```bash
+./run-local.sh viewer --port /dev/ttyACM0 --test-manager
+```
+
+Mở [trình xem](http://127.0.0.1:8765/), chọn **Mở chế độ quản lý** và đưa
+một khuôn mặt vào khung. Khi camera phát hiện đúng một khuôn mặt mới,
+trang tự mở phiên **Quản lý mẫu**. Bạn có thể thử thêm, sửa và ngừng hoạt động
+nhân viên mẫu. Dùng thông tin tài khoản tự đặt khi thử thêm nhân viên.
+
+Dữ liệu mẫu chỉ tồn tại trong thẻ trình duyệt và được đặt lại khi tải lại trang.
+Phiên thử không cần PostgreSQL, API hay bản firmware mới. ESP32-S3 vẫn thực hiện
+điểm danh bình thường nếu đang kết nối với hệ thống thật. Bỏ `--test-manager`
+khi mở lại trình xem để trở về chế độ sử dụng thông thường.
+
+<a id="ban-xem-thu"></a>
+
+## 7. Kiểm thử và chạy bản xem thử
+
+Cài các gói kiểm thử khi cần, sau đó chạy các bộ kiểm thử sau.
 
 ```bash
 .venv/bin/python -m pip install -r requirements-dev.txt
@@ -289,37 +288,37 @@ Install existing development dependencies if needed:
 ./run-local.sh manage makemigrations --check --dry-run
 ```
 
-Django attendance tests use a separate test database. The configured DB user needs
-permission to create it. The standalone API PostgreSQL test is skipped unless
-`TEST_DATABASE_URL` names a migrated test database; it uses a temporary schema.
-Do not reset production records to make a test pass. The old discovery command
-under `esp32s3-firmware/tests` forwards to the canonical `tests/` suite.
+Django dùng cơ sở dữ liệu thử riêng. Tài khoản PostgreSQL phải có quyền
+tạo cơ sở dữ liệu này. Kiểm thử API dùng PostgreSQL trong bộ kiểm thử Python
+cần `TEST_DATABASE_URL` trỏ tới cơ sở dữ liệu thử đã chạy migration. Nếu
+thiếu cấu hình đó, bộ kiểm thử sẽ bỏ qua ca cần PostgreSQL. Các ca kiểm
+thử đặt dưới `esp32s3-firmware/tests` chuyển tiếp đến bộ chung ở `tests/`.
 
-For a synthetic website preview without a database or board:
+Để xem thử website với dữ liệu mẫu khi chưa có PostgreSQL hoặc thiết bị,
+chạy lệnh sau.
 
 ```bash
 .venv/bin/python web/manage.py runserver 127.0.0.1:8001 --settings=config.preview_settings
 ```
 
-Open port 8001. Preview credentials are `manager` or `employee`, password
-`demo-attendance`. Preview changes are synthetic and do not become live records.
+Đăng nhập bằng `manager` hoặc `employee` với mật khẩu demo
+`demo-attendance`. Thao tác trong chế độ xem thử chỉ thay đổi dữ liệu mẫu.
+[Trang đăng nhập xem thử](http://127.0.0.1:8001/login/)
 
-## 9. Stop and troubleshoot
+## 8. Xử lý lỗi khi cài đặt
 
-Press Ctrl+C in each service terminal. `docker compose stop postgres` stops the
-database without deleting its volume. Never use `docker compose down -v` unless
-you intend to delete the database data.
+Khi cổng đang được sử dụng, kiểm tra tiến trình bằng `ss -ltnp`. Khi làm
+việc với PostgreSQL đã chứa dữ liệu, giữ volume hiện có.
 
-| Symptom | Check |
+| Hiện tượng | Kiểm tra |
 |---|---|
-| API exits at startup | Start PostgreSQL, verify `DATABASE_URL`, run migrations |
-| Viewer opens but no frames | Actual port, USB permission, cable, another serial owner |
-| Frames work but no uploaded events | Embedded server IP/token, Wi-Fi, clock readiness, pending queue |
-| Website empty | Same database? Capture-date filter? API committed the event? Unknown/unsynced? |
-| Gallery unavailable | Canonical Employee/template rows, exported V3 snapshot, integrity and policy; never delete samples to hide an error |
-| Login fails | Active account linked to an active Employee; correct domain role; demo credentials only in preview |
-| TLS fails | CA trust, certificate validity/SAN, stable server IP, real device clock; never bypass verification |
-| IDF environment missing | Install tools or select the existing matching `IDF_PYTHON_ENV_PATH` |
+| API thoát ngay khi chạy | PostgreSQL đã khởi động, `DATABASE_URL` đúng và migration đã chạy |
+| Trình xem mở nhưng không có hình | Cổng USB, quyền truy cập, dây cáp và ứng dụng khác đang dùng cổng |
+| Có hình nhưng không gửi được sự kiện | IP và token đã nhúng, Wi-Fi, đồng hồ và số bản ghi đang chờ |
+| Website không có điểm danh | API và web dùng chung cơ sở dữ liệu, bộ lọc ngày chụp, kết quả nhận diện và xác nhận lưu |
+| Không tải được thư viện khuôn mặt | Nhân viên và mẫu trong PostgreSQL, tệp V3 đã xuất và cấu hình so khớp |
+| Không đăng nhập được | Tài khoản và nhân viên liên kết đang hoạt động, vai trò đúng, tài khoản demo dùng đúng chế độ |
+| Lỗi TLS | CA tin cậy, hạn chứng chỉ, tên DNS hoặc IP trong SAN và thời gian hệ thống |
+| Thiếu môi trường ESP-IDF | Cài bộ công cụ hoặc chọn đúng `IDF_PYTHON_ENV_PATH` |
 
-The original SRS review is in `web/docs/SRS_REVIEW.md`; current implementation and
-verification status is tracked in `docs/PIPELINE_PROGRESS.md`.
+[Kết quả kiểm thử](VERIFICATION.md) · [Kế hoạch nghiệm thu](ACCEPTANCE_PLAN.md)

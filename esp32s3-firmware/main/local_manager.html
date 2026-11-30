@@ -34,8 +34,10 @@ li{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 li:first-child{margin-top:8px}
 li small{display:block;color:var(--muted);font-size:.875rem}
 #exit{margin-top:10px}
-.guide{position:relative;display:grid;place-items:center;width:96px;aspect-ratio:1;margin:12px auto 16px;border:2px dashed #64a48f;border-radius:26px;background:var(--soft);color:var(--accent)}
-.guide svg{width:51%;height:51%}
+.guide{position:relative;display:grid;place-items:center;width:min(100%,320px);aspect-ratio:4/3;margin:12px auto 16px;border-radius:16px;overflow:hidden;background:#17362f}
+.guide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.guide img:not([hidden])+span{position:absolute;width:59%;height:88%;border:2px dashed #80ead0;border-radius:24px;pointer-events:none}
+#preview-note{padding:12px;text-align:center;color:white}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
 </style>
 <main>
@@ -47,7 +49,11 @@ li small{display:block;color:var(--muted);font-size:.875rem}
   <p id="message" class="notice" role="status">Đang kết nối thiết bị…</p>
   <section id="session">
     <h1 id="mode">Điều khiển tại chỗ</h1>
-    <div id="guide" class="guide" hidden aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M8 10h.01M16 10h.01M9 15c1.5 1.5 4.5 1.5 6 0"/></svg></div>
+    <div id="guide" class="guide" hidden>
+      <img id="camera-preview" alt="Hình ảnh trực tiếp từ camera thiết bị" hidden>
+      <span aria-hidden="true"></span>
+      <p id="preview-note">Đang chờ hình camera…</p>
+    </div>
     <p id="instruction" hidden></p>
     <button id="start" class="primary" type="button" disabled>Mở chế độ quản lý</button>
     <button id="verify" class="primary" type="button" hidden>Xác thực khuôn mặt</button>
@@ -83,11 +89,48 @@ li small{display:block;color:var(--muted);font-size:.875rem}
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const viewer = new URL(document.referrer || location.href);
+const fromViewer = new URLSearchParams(location.search).get('from') === 'camera' &&
+  viewer.origin !== location.origin && viewer.protocol === 'http:' &&
+  /^(?:localhost|(?:127|10)\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(viewer.hostname);
 let state = {mode:'connecting'}, editing = null, editorOpen = false, deletion = null;
 let locked = false, revision = 0, feedback = '';
+let previewRequest = null, previewUrl = '';
 
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
+}
+
+function clearPreview() {
+  const image = $('camera-preview');
+  image.hidden = true;
+  image.removeAttribute('src');
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = '';
+  $('preview-note').hidden = false;
+}
+
+async function refreshPreview() {
+  if ($('guide').hidden || locked || previewRequest) return;
+  const request = new AbortController();
+  previewRequest = request;
+  try {
+    const response = await fetch('/preview.jpg', {cache:'no-store', headers:{'X-Local-Control':'1'}, signal:request.signal});
+    if (!response.ok) throw Error();
+    const photo = await response.blob();
+    if (request.signal.aborted || $('guide').hidden) return;
+    const oldUrl = previewUrl;
+    previewUrl = URL.createObjectURL(photo);
+    const image = $('camera-preview');
+    image.src = previewUrl;
+    image.hidden = false;
+    $('preview-note').hidden = true;
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+  } catch {
+    if (!request.signal.aborted) clearPreview();
+  } finally {
+    previewRequest = null;
+  }
 }
 
 function render() {
@@ -108,6 +151,10 @@ function render() {
   text('mode', deleting ? (delete_ready ? 'Ngừng hoạt động' : 'Xác thực lại') :
     verifying ? 'Xác thực quản lý' : 'Điểm danh tại chỗ');
   $('guide').hidden = !verifying;
+  if (!verifying) {
+    previewRequest?.abort();
+    if (previewUrl) clearPreview();
+  }
   $('instruction').hidden = !verifying && !delete_ready;
   text('instruction', delete_ready ? `Ngừng hoạt động ${deletion?.name || 'nhân viên đã chọn'}? Lịch sử vẫn được giữ.` :
     face_ready ? 'Đã thấy khuôn mặt. Chọn xác thực để tiếp tục.' : 'Nhìn thẳng vào camera của thiết bị.');
@@ -250,7 +297,10 @@ $('verify').onclick = async () => {
   const next = await command('verify');
   if (next?.mode === 'manager' && !next.delete_ready) command('list');
 };
-$('exit').onclick = () => command('exit');
+$('exit').onclick = async () => {
+  const next = await command('exit');
+  if (fromViewer && next?.mode === 'attendance') location.replace(viewer.origin + '/');
+};
 $('refresh').onclick = () => command('list');
 $('new').onclick = () => openEditor(null);
 $('capture').onclick = () => command('enroll');
@@ -294,5 +344,6 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 poll();
+setInterval(refreshPreview, 350);
 </script>
 </html>

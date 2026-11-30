@@ -1,56 +1,63 @@
-# AIoT Attendance System
+# Hệ thống điểm danh AIoT
 
-The Edge recognizes faces locally and sends detections to a Python API. PostgreSQL
-holds canonical employee data and attendance. Staff use the Django website for
-attendance, corrections and export. Managers manage employees through the
-device’s face-authenticated local page.
+ESP32-S3 nhận diện khuôn mặt tại thiết bị và gửi kết quả đến API. PostgreSQL
+lưu dữ liệu nhân viên và điểm danh. Nhân viên tra cứu và gửi đề nghị hiệu chỉnh
+trên website. Quản lý duyệt đề nghị và xuất CSV trên web, đồng thời quản lý nhân
+viên tại thiết bị sau khi xác thực khuôn mặt.
 
-## First setup
+## Khởi động sau khi đã cài đặt
 
-1. Install Python 3.12+ and Docker Compose. From the repository root, create a
-   virtual environment and install the requirements.
+Nếu đây là lần đầu dùng dự án trên máy này, hãy hoàn tất cấu hình, cơ sở dữ
+liệu và thiết lập thiết bị theo [Hướng dẫn cài đặt lần đầu](docs/SETUP.md).
 
-   ```bash
-   python3 -m venv .venv
-   .venv/bin/python -m pip install -r requirements.txt
-   ```
+**1. Khởi động PostgreSQL.** Mở cửa sổ dòng lệnh tại thư mục gốc của dự án
+và chờ lệnh sau hoàn tất.
 
-2. If this is a fresh installation, create `.env` and the device configuration
-   from their examples. Configure HTTPS and trust the project CA on the intended
-   clients. See [setup](docs/SETUP.md) and [HTTPS](docs/HTTPS.md).
-3. Start PostgreSQL and apply migrations.
+```bash
+docker compose --env-file .env up -d --wait postgres
+```
 
-   ```bash
-   docker compose --env-file .env up -d --wait postgres
-   ./run-local.sh manage migrate
-   ./run-local.sh manage check
-   ```
+Nếu vừa cập nhật mã nguồn có migration mới, áp dụng migration theo
+[phần cập nhật cơ sở dữ liệu](docs/SETUP.md#4-start-the-database-and-apply-schema-changes)
+trước khi khởi động dịch vụ. Khi chạy lại cùng phiên bản, có thể chuyển
+ngay sang bước 2.
 
-4. Follow the [one-time enrollment and Manager setup](docs/SETUP.md#4-start-the-database-and-apply-schema-changes).
-   To build the device firmware, install the [ESP-IDF 6.1 tools for ESP32-S3](docs/SETUP.md#6-build-the-esp32-s3-firmware),
-   export the canonical gallery, then run `./run-local.sh firmware build`.
-   Keep the existing gallery and private settings when updating an installation.
-
-## Run
-
-Start PostgreSQL as above. Use separate terminals for these commands.
+**2. Chạy API, website và tiến trình xóa ảnh hết hạn.** Chạy lần lượt từng
+lệnh trong ba cửa sổ riêng tại thư mục gốc. Giữ các cửa sổ mở. Nếu dịch vụ
+đã chạy, dùng phiên hiện có.
 
 ```bash
 ./run-local.sh api
 ./run-local.sh web
 ./run-local.sh retention
+```
+
+**3. Mở website và bật ESP32-S3 khi cần điểm danh.** Mở [trang kiểm tra API](https://127.0.0.1:8766/health),
+xem trường `status` có giá trị `ok`, rồi mở [trang đăng nhập](https://127.0.0.1:8000/login/) bằng
+tài khoản đã liên kết. Để nhận lượt điểm danh, cấp nguồn cho ESP32-S3 đã nạp
+firmware và chờ thiết bị kết nối Wi-Fi, đồng bộ giờ. Mở IP nội bộ của
+ESP32-S3 để dùng chế độ Quản lý tại chỗ.
+
+**4. Mở trình xem USB nếu cần xem camera.** Kết nối USB, tìm cổng và thay
+`/dev/ttyACM0` bằng cổng vừa tìm được.
+
+```bash
+.venv/bin/python -m serial.tools.list_ports
 ./run-local.sh viewer --port /dev/ttyACM0
 ```
 
-Open [website sign-in](https://127.0.0.1:8000/login/) with a linked account.
-The USB viewer runs at [127.0.0.1:8765](http://127.0.0.1:8765/) when needed.
-Open the device’s private LAN address to enter local Manager Mode.
+[Trình xem camera](http://127.0.0.1:8765/) ·
+[Kiểm tra lượt điểm danh đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
 
-The repository maintains a single firmware project, [ESP32-S3](esp32s3-firmware/).
-The approved [requirements](web/Report.pdf) designate ESP32-S3 as the
-acceptance board. Physical acceptance measurements are pending.
-See the [acceptance plan](docs/ACCEPTANCE_PLAN.md), [verification record](docs/VERIFICATION.md)
-and [code map](docs/CODEBASE.md).
+Để thử giao diện Quản lý với camera USB và dữ liệu mẫu, chạy trình xem với
+`--test-manager`. [Hướng dẫn chế độ thử](docs/SETUP.md#thu-che-do-quan-ly)
 
-For review, open the [screen gallery](docs/ui-review/index.html) and the
-[SRS workflow diagrams](docs/srs-screen-review/index.html#flows).
+**Dừng hệ thống.** Bấm Ctrl+C trong từng cửa sổ dịch vụ, rồi chạy
+`docker compose stop postgres` để dừng PostgreSQL và giữ dữ liệu.
+
+Dự án sử dụng một firmware trong `esp32s3-firmware/`. SRS v1.3 xác định ESP32-S3
+là thiết bị nghiệm thu. Các phép đo trên thiết bị thật đang chờ thực hiện.
+[Đặc tả](web/Report.pdf) · [Kế hoạch nghiệm thu](docs/ACCEPTANCE_PLAN.md) ·
+[Kết quả kiểm thử](docs/VERIFICATION.md) · [Cấu trúc mã nguồn](docs/CODEBASE.md)
+
+[Ảnh giao diện](docs/ui-review/index.html) · [Sơ đồ luồng theo SRS](docs/srs-screen-review/index.html#flows)

@@ -10,28 +10,36 @@ import unittest
 import urllib.error
 import urllib.request
 
+from PIL import Image
+
 
 ROOT = Path(__file__).resolve().parents[1]
 urlopen = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 FAKE = '''
 import json, sys, time, serial
+from base64 import b64encode
 from pathlib import Path
 from unittest.mock import patch
 from host.viewer import app as camera_viewer
+fixture = sys.argv[sys.argv.index('--database')+1]
+demo = '--test-manager' in sys.argv
 class Device:
     in_waiting = 0
     def __init__(self, *a, **kw):
         self.sent_outcome = False
     def read(self, count):
         time.sleep(.1)
-        if Path(sys.argv[sys.argv.index('--database')+1]+'.unplug').exists():
+        if Path(fixture+'.unplug').exists():
             raise serial.SerialException('simulated disconnect')
-        face = dict(model='MBF_S8_V1', faces=1, dimensions=512, embedding=[1.]+[0.]*511, boxes=[])
-        if Path(sys.argv[sys.argv.index('--database')+1]+'.quality').exists():
+        count = Path(fixture+'.count')
+        face = dict(model='MBF_S8_V1', faces=int(count.read_text() or '0') if demo else 1,
+                    dimensions=0 if demo else 512, embedding=[] if demo else [1.]+[0.]*511, boxes=[])
+        if Path(fixture+'.quality').exists():
             face['quality'] = dict(accepted=False, status='too_far')
-        output = b'@CAMERA:/9j/2Q==\\n@FACE:' + json.dumps(face).encode() + b'\\n'
-        if Path(sys.argv[sys.argv.index('--database')+1]+'.hybrid').exists():
-            changed = Path(sys.argv[sys.argv.index('--database')+1]+'.changed').exists()
+        frame = b64encode(Path(fixture+'.jpg').read_bytes()) if demo else b'/9j/2Q=='
+        output = b'@CAMERA:' + frame + b'\\n@FACE:' + json.dumps(face).encode() + b'\\n'
+        if Path(fixture+'.hybrid').exists():
+            changed = Path(fixture+'.changed').exists()
             result = dict(status='matched', source='edge', name='Other Person' if changed else 'Edge Person',
                           id='other-id' if changed else 'edge-id', similarity=.9, event_status='none', event_id='')
             if not self.sent_outcome:
@@ -77,6 +85,9 @@ class HttpTests(unittest.TestCase):
                     enroll('An', False)
                 self.assertEqual(rejected.exception.code, 403)
                 self.assertFalse(path.exists())
+                with self.assertRaises(urllib.error.HTTPError) as demo_script:
+                    urlopen(base+'/manager-demo.js')
+                self.assertEqual(demo_script.exception.code, 404)
                 with self.assertRaises(urllib.error.HTTPError) as unauthorized:
                     enroll('An')
                 self.assertEqual(unauthorized.exception.code, 403)
@@ -149,6 +160,106 @@ class HttpTests(unittest.TestCase):
             finally:
                 process.terminate()
                 process.communicate(timeout=5)
+
+    def test_manager_demo_is_loopback_only(self):
+        result = subprocess.run([sys.executable, '-m', 'host.viewer', '--no-browser',
+                                 '--host', '0.0.0.0', '--test-manager'], cwd=ROOT,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('loopback', result.stderr)
+
+    def test_manager_demo_uses_face_count_and_keeps_changes_in_the_tab(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest('Playwright is required for the browser workflow')
+        with sync_playwright() as playwright, tempfile.TemporaryDirectory() as directory:
+            if not Path(playwright.chromium.executable_path).exists():
+                self.skipTest('Install Playwright Chromium for the browser workflow')
+            with playwright.chromium.launch(args=['--no-proxy-server']) as browser:
+                self.check_manager_demo(browser, Path(directory))
+
+    def check_manager_demo(self, browser, directory):
+        from playwright.sync_api import expect
+
+        path = directory / 'unused-faces.json'
+        count = Path(str(path)+'.count')
+        count.write_text('0')
+        Path(str(path)+'.quality').touch()
+        Image.new('RGB', (320, 240), '#294d45').save(str(path)+'.jpg')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        base = f'http://127.0.0.1:{port}'
+        process = subprocess.Popen([sys.executable, '-c', FAKE, '--no-browser', '--http-port',
+                                    str(port), '--database', str(path), '--test-manager'], cwd=ROOT,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            for _ in range(100):
+                try:
+                    with urlopen(base+'/manager-demo-camera', timeout=1) as response:
+                        if json.load(response)['sequence']:
+                            break
+                except OSError:
+                    pass
+                time.sleep(.05)
+            else:
+                self.fail('Demo viewer did not start')
+
+            context = browser.new_context(viewport={'width':360, 'height':740})
+            page = context.new_page()
+            page.on('dialog', lambda dialog: dialog.accept())
+            posts = []
+            page.on('request', lambda request: posts.append(request.url) if request.method == 'POST' else None)
+            page.goto(base)
+            expect(page.get_by_text('Chế độ thử · Quản lý mẫu')).to_be_visible()
+            page.locator('#start').click()
+            expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
+            expect(page.locator('#camera-preview')).to_be_visible()
+            page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
+            count.write_text('2')
+            for _ in range(2):
+                with page.expect_response('**/manager-demo-camera') as camera_response:
+                    pass
+                self.assertFalse(camera_response.value.json()['single'])
+            expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
+            count.write_text('1')
+            expect(page.locator('#roster')).to_contain_text('Nguyễn Minh An')
+            page.locator('#new').click()
+            page.locator('#employee-id').fill('NV-DEMO')
+            page.locator('#employee-name').fill('Lê Minh An')
+            page.locator('#username').fill('demo-an')
+            page.locator('#password').fill('mat-khau-mau-123')
+            page.locator('#capture').click()
+            page.locator('#save').click()
+            expect(page.locator('#roster')).to_contain_text('Lê Minh An')
+            other = context.new_page()
+            other.goto(base)
+            other.locator('#start').click()
+            expect(other.locator('#roster')).to_contain_text('Nguyễn Minh An')
+            expect(other.locator('#roster')).not_to_contain_text('Lê Minh An')
+            other.close()
+            person = page.locator('#roster li').filter(has_text='NV-DEMO')
+            person.get_by_role('button', name='Sửa').click()
+            page.locator('#employee-name').fill('Lê Minh An Mới')
+            page.locator('#capture').click()
+            page.locator('#save').click()
+            expect(person).to_contain_text('Lê Minh An Mới')
+            person.get_by_role('button', name='Ngừng hoạt động').click()
+            page.locator('#remove').click()
+            expect(person).to_have_count(0)
+            page.locator('#exit').click()
+            expect(page.locator('#start')).to_be_enabled()
+            self.assertEqual(posts, [])
+            request = urllib.request.Request(base+'/manager', data=b'{}')
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                urlopen(request)
+            self.assertEqual(denied.exception.code, 403)
+            self.assertFalse(path.exists())
+            context.close()
+        finally:
+            process.terminate()
+            process.communicate(timeout=5)
 
 
 if __name__ == '__main__':

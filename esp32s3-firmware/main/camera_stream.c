@@ -3,16 +3,59 @@
 #include "camera_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "mbedtls/base64.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_camera.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_psram.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "camera_stream";
+static SemaphoreHandle_t preview_lock;
+static uint8_t *preview_jpeg;
+static size_t preview_size;
+static int64_t preview_time;
+static bool preview_requested;
+
+void camera_preview_init(void)
+{
+    preview_lock = xSemaphoreCreateMutex();
+    if (!preview_lock) return;
+    preview_jpeg = heap_caps_malloc(CAMERA_PREVIEW_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
+size_t camera_preview_copy(uint8_t *output, int64_t after)
+{
+    if (!preview_jpeg || xSemaphoreTake(preview_lock, 0) != pdTRUE) return 0;
+    preview_requested = true;
+    size_t size = 0;
+    const int64_t now = esp_timer_get_time();
+    if (preview_time > after && preview_time <= now && now - preview_time < 1000000) {
+        size = preview_size;
+        memcpy(output, preview_jpeg, size);
+    }
+    xSemaphoreGive(preview_lock);
+    return size;
+}
+
+static void update_preview(const camera_fb_t *frame)
+{
+    if (!preview_jpeg || frame->len > CAMERA_PREVIEW_BYTES ||
+        xSemaphoreTake(preview_lock, 0) != pdTRUE) return;
+    if (preview_requested) {
+        memcpy(preview_jpeg, frame->buf, frame->len);
+        preview_size = frame->len;
+        preview_time = (int64_t)frame->timestamp.tv_sec * 1000000 + frame->timestamp.tv_usec;
+        preview_requested = false;
+    }
+    xSemaphoreGive(preview_lock);
+}
 
 void camera_stream_run(void)
 {
@@ -63,6 +106,7 @@ void camera_stream_run(void)
         camera_fb_t *fb = esp_camera_fb_get();
         if (fb) {
             face_embedding_submit(fb);
+            update_preview(fb);
             size_t capacity = 4 * ((fb->len + 2) / 3) + 1;
             if (capacity > allocated) {
                 unsigned char *larger = realloc(encoded, capacity);

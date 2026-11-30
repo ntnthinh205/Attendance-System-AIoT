@@ -1,9 +1,11 @@
 #include "local_manager.h"
+#include "camera_stream.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include "cJSON.h"
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
@@ -160,7 +162,7 @@ esp_err_t root(httpd_req_t *request) {
     httpd_resp_set_hdr(request,"Set-Cookie",cookie.c_str());
     httpd_resp_set_hdr(request,"Cache-Control","no-store");
     httpd_resp_set_hdr(request,"X-Frame-Options","DENY");
-    httpd_resp_set_hdr(request,"Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    httpd_resp_set_hdr(request,"Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     return httpd_resp_send(request,reinterpret_cast<const char *>(page_start),page_end-page_start);
 }
 esp_err_t status(httpd_req_t *request) {
@@ -168,6 +170,33 @@ esp_err_t status(httpd_req_t *request) {
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
     if(!cookie_matches(request)) { xSemaphoreGive(mutex); return error(request,"Open this device's local page first","403 Forbidden"); }
     auto *body=state(); xSemaphoreGive(mutex); return respond(request,body);
+}
+esp_err_t preview(httpd_req_t *request) {
+    char control[8];
+    if (!valid_host(request) ||
+        httpd_req_get_hdr_value_str(request,"X-Local-Control",control,sizeof(control))!=ESP_OK ||
+        strcmp(control,"1"))
+        return error(request,"Chỉ xem được camera trên trang điều khiển.","403 Forbidden");
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    expire(esp_timer_get_time());
+    const bool allowed=cookie_matches(request) &&
+        (current==Mode::authenticating || current==Mode::reauthenticating) && !nonce.empty();
+    const int64_t after=capture_after;
+    xSemaphoreGive(mutex);
+    if (!allowed) return error(request,"Camera chỉ mở trong lúc xác thực.","403 Forbidden");
+
+    auto *jpeg=static_cast<uint8_t *>(heap_caps_malloc(CAMERA_PREVIEW_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+    if (!jpeg) return error(request,"Chưa nhận được hình camera.","503 Service Unavailable");
+    const size_t size=camera_preview_copy(jpeg,after);
+    if (!size) {
+        free(jpeg);
+        return error(request,"Đang chờ hình camera.","503 Service Unavailable");
+    }
+    httpd_resp_set_type(request,"image/jpeg");
+    httpd_resp_set_hdr(request,"Cache-Control","no-store");
+    const esp_err_t result=httpd_resp_send(request,reinterpret_cast<const char *>(jpeg),size);
+    free(jpeg);
+    return result;
 }
 esp_err_t command(httpd_req_t *request) {
     if(!valid_host(request) || !same_origin(request)) return error(request,"Local same-origin request required","403 Forbidden");
@@ -351,14 +380,16 @@ esp_err_t command(httpd_req_t *request) {
 void start(const std::string &device_id,Request request,ApplyGallery apply) {
     mutex=xSemaphoreCreateMutex(); if(!mutex) return;
     device=device_id; remote=request; apply_gallery=apply;
-    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=3;
+    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=4;
     config.recv_wait_timeout=3; config.send_wait_timeout=3; config.lru_purge_enable=true;
     httpd_handle_t server=nullptr;
     if(httpd_start(&server,&config)!=ESP_OK) { ESP_LOGE("local_manager","Local control unavailable"); return; }
     httpd_uri_t index={}; index.uri="/"; index.method=HTTP_GET; index.handler=root;
     httpd_uri_t info={}; info.uri="/status"; info.method=HTTP_GET; info.handler=status;
     httpd_uri_t actions={}; actions.uri="/manager"; actions.method=HTTP_POST; actions.handler=command;
+    httpd_uri_t camera={}; camera.uri="/preview.jpg"; camera.method=HTTP_GET; camera.handler=preview;
     httpd_register_uri_handler(server,&index); httpd_register_uri_handler(server,&info); httpd_register_uri_handler(server,&actions);
+    httpd_register_uri_handler(server,&camera);
 }
 FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_core::Result &result,int64_t now) {
     if(!mutex) return;

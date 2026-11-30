@@ -25,12 +25,30 @@ def main():
     parser.add_argument('--http-port', type=int, default=8765)
     parser.add_argument('--host', default='127.0.0.1', help='Listen address; use computer Wi-Fi IP for LAN viewing')
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--test-manager', action='store_true', help='Thử chế độ Quản lý bằng dữ liệu mẫu trên máy này')
     parser.add_argument('--database', default=str(FACES_PATH), help='Deprecated compatibility argument; viewer never reads face data')
     args = parser.parse_args()
     try:
         loopback = ipaddress.ip_address(args.host).is_loopback
     except ValueError:
         loopback = False
+    if args.test_manager and not loopback:
+        parser.error('Chế độ thử Quản lý chỉ chạy trên địa chỉ loopback.')
+    page = PAGE
+    demo_script = None
+    if args.test_manager:
+        manager_page = Path(__file__).resolve().parents[2] / 'esp32s3-firmware/main/local_manager.html'
+        page = (manager_page.read_text(encoding='utf-8')
+                .replace('fetch(', 'managerDemoRequest(')
+                .replace('<script>', '<script src="/manager-demo.js"></script>\n<script>', 1)
+                .replace('</header>', '</header>\n  <p class="notice"><strong>Chế độ thử · Quản lý mẫu</strong><br>'
+                         'Thao tác với dữ liệu mẫu trong thẻ này.</p>', 1)
+                .replace('</style>', '#verify{display:none}\n</style>', 1)
+                .replace('Đã tạm dừng điểm danh.', 'Phiên Quản lý mẫu đang mở.')
+                .replace('Điểm danh tại chỗ', 'Thử chế độ Quản lý')
+                .replace('Thoát về điểm danh', 'Thoát phiên thử')
+                .encode('utf-8'))
+        demo_script = Path(__file__).with_name('manager-demo.js').read_bytes()
     access_key = secrets.token_urlsafe(12) if not loopback else None
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
     state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
@@ -194,6 +212,7 @@ def main():
                 recent = [t for t in timestamps if time.monotonic() - t < 5]
                 fps = round((len(recent)-1)/(recent[-1]-recent[0]), 1) if len(recent)>1 else 0
                 face = state['face']
+                face_sequence = state['face_sequence']
                 face_summary = {k: v for k, v in face.items() if k != 'embedding'} if face else None
                 status = dict(face=face_summary, face_age=round(time.monotonic()-state['face_received'],1) if face else None, frames=state['frames'], fps=fps, error=state['error'],
                               age=round(time.monotonic()-state['received'], 1) if frame else None)
@@ -212,7 +231,11 @@ def main():
             status['hybrid'] = hybrid
             status['device'] = device
             if path == '/':
-                code, mime, body = 200, 'text/html; charset=utf-8', PAGE
+                code, mime, body = 200, 'text/html; charset=utf-8', page
+            elif path == '/manager-demo.js' and demo_script is not None:
+                code, mime, body = 200, 'text/javascript; charset=utf-8', demo_script
+            elif path == '/manager-demo-camera' and args.test_manager:
+                return self.json_response(200, dict(sequence=face_sequence, single=bool(fresh and face and face.get('faces') == 1)))
             elif path == '/frame.jpg':
                 code, mime, body = (200, 'image/jpeg', frame) if frame else (503, 'text/plain', b'Waiting for camera')
             elif path == '/face':
@@ -225,6 +248,8 @@ def main():
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
+            if path == '/' and args.test_manager:
+                self.send_header('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'")
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -240,8 +265,11 @@ def main():
         reader.start()
         browser_host = '127.0.0.1' if args.host == '0.0.0.0' else args.host
         url = f'http://{browser_host}:{args.http_port}'
-        print(f'Camera viewer: {url}', flush=True)
-        print('Read-only diagnostics; face data is canonical in PostgreSQL and matching runs on Edge', flush=True)
+        if args.test_manager:
+            print(f'Thử chế độ Quản lý: {url}', flush=True)
+        else:
+            print(f'Camera viewer: {url}', flush=True)
+            print('Read-only diagnostics; face data is canonical in PostgreSQL and matching runs on Edge', flush=True)
         if access_key:
             print(f'LAN login: camera / {access_key}', flush=True)
         if not args.no_browser:
