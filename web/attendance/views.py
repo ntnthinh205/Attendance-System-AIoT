@@ -27,7 +27,7 @@ from .services import AttendanceConflict, decide_correction, direct_edit, submit
 
 def _context(actor):
     manager = actor.role == Employee.Role.MANAGER
-    people = Employee.objects.order_by('employee_id') if manager else [actor]
+    people = Employee.objects.filter(recognition_enabled=True).order_by('employee_id') if manager else [actor]
     pending = Correction.objects.filter(status='pending')
     if not manager:
         pending = pending.filter(employee=actor)
@@ -193,7 +193,7 @@ def corrections(request):
     if status_filter:
         items = items.filter(status=status_filter.lower())
     if selected:
-        valid = valid and Employee.objects.filter(employee_id=selected).exists()
+        valid = valid and Employee.objects.filter(employee_id=selected, recognition_enabled=True).exists()
         items = items.filter(employee__employee_id=selected)
     page = Paginator(items.order_by('-created_at', '-pk') if valid else items.none(), 25).get_page(request.GET.get('page'))
     page.object_list = [_correction_item(item) for item in page.object_list]

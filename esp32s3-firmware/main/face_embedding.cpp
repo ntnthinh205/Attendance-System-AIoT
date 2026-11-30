@@ -1,5 +1,6 @@
 #include "face_embedding.h"
 #include "hybrid_recognition.h"
+#include "local_manager.h"
 #include "face_quality_settings.h"
 #include <cmath>
 #include <cstdio>
@@ -100,7 +101,8 @@ extern "C" void face_embedding_submit(const camera_fb_t *fb)
 {
     static int64_t last = 0;
     const int64_t now = esp_timer_get_time();
-    if (!queue || now - last < 1000000 || fb->width != 320 || fb->height != 240 ||
+    if (!queue || now - last < static_cast<int64_t>(local_manager::face_check_interval_us()) ||
+        fb->width != 320 || fb->height != 240 ||
         fb->format != PIXFORMAT_JPEG || uxQueueMessagesWaiting(queue)) return;
     last = now;
     int64_t captured=int64_t(fb->timestamp.tv_sec)*1000000+fb->timestamp.tv_usec;

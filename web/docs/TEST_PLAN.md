@@ -80,7 +80,7 @@ Kiểm tra login/đổi mật khẩu/tra cứu/submit/duyệt/export bằng bàn
 
 AT06/AT07/AT10 cần board và mạng thật: ít nhất 100 record online max ACK <=5 giây; phục hồi queue 20 record trong 120 giây theo điều kiện mạng Phụ lục B; mất WAN vẫn LAN/local/AI hoạt động; truy cập web từ mạng khác LAN. Kiểm tra queue mục 21, không xóa trước ACK, lỗi TLS/DNS/server không chặn nhận diện. Không gán các chỉ tiêu này cho tốc độ tải trang web.
 
-AT01–AT05, Manager local hết hạn 180 giây, gallery/cache và AI latency/accuracy/RAM phải có minh chứng firmware. Không dùng mock hoặc laptop thay board để kết luận đạt.
+AT01–AT05, Manager local hết hạn 10 phút theo amendment A3, gallery/cache và AI latency/accuracy/RAM phải có minh chứng firmware. Không dùng mock hoặc laptop thay board để kết luận đạt.
 
 ## 5. Biên bản và cổng bàn giao
 

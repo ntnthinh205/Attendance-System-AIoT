@@ -30,6 +30,7 @@ from psycopg.conninfo import make_conninfo
 import psycopg
 
 from host.api.app import create_app
+from .identity import bootstrap_local_admin
 from host.dev_tls import generate
 from host.media import image_path
 from .models import (Attendance, AuditHistory, Correction, DeviceManagerSession, Employee,
@@ -110,6 +111,71 @@ class PipelineTests(TransactionTestCase):
         response = self.post_manager('authenticate', assertion)
         self.assertEqual(response.status_code, 200, response.text)
         return {'device_id':'test-edge', 'session_token':response.json()['session_token']}
+
+    def manager_password_attempt(self, challenge, password, *, username='manager', origin='http://testclient'):
+        return self.api.post('/v2/manager/password-authenticate', headers={'Origin':origin}, json={
+            'device_id':'test-edge','challenge':challenge,'username':username,'password':password})
+
+    def test_manager_account_login_uses_local_challenge_https_grant_and_device_session(self):
+        password='Manager-password-test-940218!'
+        self.manager.user.set_password(password)
+        self.manager.user.save(update_fields=['password'])
+        challenge_response=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'})
+        self.assertEqual(challenge_response.json()['expires_in'],120)
+        challenge=challenge_response.json()['challenge']
+        preflight=self.api.options('/v2/manager/password-authenticate', params={'device_id':'test-edge'}, headers={
+            'Origin':'http://testclient','Access-Control-Request-Method':'POST',
+            'Access-Control-Request-Headers':'content-type'})
+        self.assertEqual(preflight.status_code,204)
+        self.assertEqual(preflight['Access-Control-Allow-Origin'],'http://testclient')
+        self.assertEqual(self.manager_password_attempt(challenge,password,origin='http://attacker.invalid').status_code,403)
+        self.assertEqual(self.manager_password_attempt(challenge,'wrong-password').status_code,401)
+        authenticated=self.manager_password_attempt(challenge,password)
+        self.assertEqual(authenticated.status_code,200,authenticated.text)
+        self.assertEqual(set(authenticated.json()), {'grant','expires_in'})
+        self.assertEqual(authenticated.json()['expires_in'],30)
+        grant=authenticated.json()['grant']
+        redeemed=self.post_manager('password-redeem', {'device_id':'test-edge','grant':grant})
+        self.assertEqual(redeemed.status_code,200,redeemed.text)
+        self.assertEqual(redeemed.json()['expires_in'],600)
+        credentials={'device_id':'test-edge','session_token':redeemed.json()['session_token']}
+        self.assertEqual(self.post_manager('employees',credentials).status_code,200)
+        self.assertEqual(self.post_manager('password-redeem',{'device_id':'test-edge','grant':grant}).status_code,401)
+
+    def test_manager_password_login_locks_after_five_invalid_attempts(self):
+        password='Manager-password-test-940218!'
+        self.manager.user.set_password(password)
+        self.manager.user.save(update_fields=['password'])
+        challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
+        for attempt in range(4):
+            response=self.manager_password_attempt(challenge,'wrong-password')
+            self.assertEqual(response.status_code,401, f'attempt {attempt + 1}: {response.text}')
+        response=self.manager_password_attempt(challenge,'wrong-password')
+        self.assertEqual(response.status_code,429,response.text)
+        challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
+        self.assertEqual(self.manager_password_attempt(challenge,password).status_code,429)
+
+    def test_password_bootstrap_manager_enrolls_face_and_enters_canonical_gallery(self):
+        admin=bootstrap_local_admin('Manager-bootstrap-test-secret-734821!')
+        challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
+        auth=self.manager_password_attempt(challenge,'Manager-bootstrap-test-secret-734821!',username='admin')
+        self.assertEqual(auth.status_code,200,auth.text)
+        credentials=self.post_manager('password-redeem',{'device_id':'test-edge','grant':auth.json()['grant']}).json()
+        credentials={'device_id':'test-edge','session_token':credentials['session_token']}
+        roster=self.post_manager('employees',credentials).json()['employees']
+        provisional=next(row for row in roster if row['employee_id']=='initial-manager')
+        self.assertFalse(provisional['recognition_enabled'])
+        self.assertNotIn('initial-manager',GallerySnapshot.objects.get(pk=self.revision).members)
+        change=dict(credentials,operation_id='enroll-initial-manager',action='update',
+                    employee_id='initial-manager',expected_version=1,name='Administrator',role='manager',
+                    model='MBF_S8_V1',embedding=vector(4))
+        response=self.post_manager('change',change)
+        self.assertEqual(response.status_code,200,response.text)
+        admin.refresh_from_db()
+        self.assertTrue(admin.recognition_enabled)
+        self.assertEqual(admin.templates.get(is_active=True).version,1)
+        published=GallerySnapshot.objects.get(pk=response.json()['gallery_revision'])
+        self.assertIn('initial-manager',published.members)
 
     def test_complete_jpeg_commit_private_image_attendance_and_csv(self):
         response = self.send()

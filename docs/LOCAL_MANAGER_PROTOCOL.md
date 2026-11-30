@@ -1,29 +1,54 @@
 # Local Manager protocol
 
-Requirements: U002/U007, F03–F05, C10–C12/C16, N03/N16, SRS pp. 17–18,
-34–35. These endpoints are device service calls, not a web employee-management
-interface. They require the configured Edge bearer credential and exact device
-identity; session credentials must stay on the device. Never expose the bearer
-credential, face vectors or server session tokens to browser JavaScript or logs.
+Requirements: U001/U002/U007, F01, F03–F05, C10–C12/C16, N03/N16, SRS pp. 17–18,
+33–35. These endpoints are device service calls, not a web employee-management
+interface. Device workflow endpoints require the configured Edge bearer
+credential and exact device identity; session credentials stay on the device.
+The browser password endpoint is the exception: it requires a live, one-use
+device challenge and exact local-origin match, and accepts no Edge bearer token.
+Never expose the bearer credential, face vectors or server session tokens to the
+Edge browser endpoint or logs. The explicitly authorized account-password alternative is described in
+[SRS amendment A1](REQUIREMENTS_AMENDMENTS.md).
 
 1. `POST /v2/manager/challenge`: `device_id`, `purpose: login`. The Edge must pause
-   attendance before authentication. Server returns a random 30-second challenge.
-   A failed request returns the device to attendance so the Manager can retry.
-2. Capture a fresh, valid face locally. Match against the complete canonical cache.
-   Only a Manager result may call `/v2/manager/authenticate`, supplying the challenge,
-   `employee_id`, `employee_version`, `template_version`, and `gallery_revision`.
-   Server validates current authority and snapshot versions, consumes the challenge,
-   and returns a device-bound session token. No server face recognition occurs.
-   The local browser's `/preview.jpg` shows recent JPEGs during login or delete
-   reauthentication. It requires the bound browser cookie and a local-control
-   header, serves only frames taken after the challenge, and never renews it.
+   attendance before authentication. Server returns a random 120-second challenge
+   bound to the Edge's local IP origin.
+2. The Manager chooses either authentication method:
+   - **Face:** capture and match a fresh, valid face against the complete canonical
+     cache. Only an Edge Manager result may call `/v2/manager/authenticate`, with
+     the challenge, `employee_id`, versions and `gallery_revision`. The Server
+     validates current authority and snapshot versions, consumes the challenge,
+     and returns a device-bound session token. No server face recognition occurs.
+   - **Account:** the browser posts username/password directly to
+     `/v2/manager/password-authenticate` over verified HTTPS. The API allows the
+     exact local origin tied to the live device challenge, validates an active
+     linked Manager account using the stored password hash, and returns a
+     single-use grant (never a session token). The browser passes that grant to
+     the Edge, which redeems it at `/v2/manager/password-redeem` using its device
+     bearer credential. Passwords and session tokens never pass through the
+     Edge's local HTTP command endpoint. Five failed attempts lock password login
+     for five minutes; face login remains available.
+   When the control page is opened from the USB viewer, its preview subscribes to
+   the viewer's existing `/stream` MJPEG endpoint. The viewer keeps one exclusive
+   USB serial reader and shares its latest JPEG frames among preview clients; the
+   Manager page does not open another serial connection or poll the ESP32 for
+   snapshots. A page opened directly by device IP can still authenticate and
+   manage employees, but asks the operator to open it from the attached USB
+   viewer for live preview.
 3. `/v2/manager/employees` accepts `device_id`, `session_token` and returns active
-   names, domain roles, versions and usernames, without biometric data. Successful
-   explicit operations extend idle expiry to 180 seconds; browser status polling
+   names, domain roles, recognition-enabled state, versions and usernames, without
+   biometric data. A password-provisioned Manager with `recognition_enabled=false`
+   appears in this roster but is excluded from attendance/gallery until its owner
+   captures a face using the local **Register face** workflow. Successful
+   explicit operations extend idle expiry to 10 minutes per authorized amendment A3; browser status polling
    must not extend it. Firmware must enforce the same idle timeout independently.
    The firmware holds the mode lock through each frame's local attendance
    decision, including queue insertion. Frames captured at or before a return
    to Attendance Mode remain ineligible. Network requests run outside that lock.
+   The attendance viewer highlights a fresh Edge match on the preview. Local
+   Manager authentication and enrollment show a scan state and a green success
+   cue when the Edge accepts a face. Enrollment then enables **Lưu nhân viên**;
+   the cue means the Edge accepted the face, not that the Server committed it.
 4. `/v2/manager/change` takes those credentials plus a stable `operation_id`,
    `action`, `employee_id`, and `expected_version`. Create requires version zero,
    `name`, `role`, `model: MBF_S8_V1`, a newly captured normalized 512-value
@@ -36,10 +61,8 @@ credential, face vectors or server session tokens to browser JavaScript or logs.
 5. Delete requires an explicit confirmation, then a new `purpose: delete`
    challenge including the session, `target_id` and `target_version`. A failed
    request returns to the roster, or to attendance if the server rejects the
-   session. The same Manager presents a fresh face. Authenticate with the
-   challenge, current versions,
-   gallery revision and existing session token to receive a short-lived
-   `delete_proof`. Change with `action: delete`, `confirmed: true`, that proof and
+   session. The same Manager reauthenticates by face or account/password.
+   Authentication returns a short-lived `delete_proof`. Change with `action: delete`, `confirmed: true`, that proof and
    the exact target/version. The proof is consumed in the transaction. Employee,
    template and related account deactivate; history stays intact.
 6. A successful change returns `status: committed`, `gallery_revision`, and
@@ -60,6 +83,10 @@ cookie to the local browser, checks Origin and a custom header on mutations, and
 prevents framing. Polling does not extend idle expiry. Endpoint credentials and
 captured vectors never enter browser responses. HTTP calls run in the local HTTP
 task; inference only copies an eligible fresh result/template and checks mode.
+The password form uses the HTTPS API URL embedded by the firmware; the browser
+must trust the configured CA. It submits the password directly to the API and
+receives only a one-use grant. A local HTTP session alone cannot authenticate a
+Manager password.
 Gallery fetches are serialized to prevent an older in-flight response replacing a
 newly committed cache. USB diagnostics no longer transmit embeddings; the laptop
 viewer no longer reads its old JSON roster.

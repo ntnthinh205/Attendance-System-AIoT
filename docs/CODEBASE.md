@@ -10,7 +10,7 @@ ESP32-S3 is the SRS v1.3 board. Physical acceptance measurements are pending.
 | Component | Where it runs | Responsibility | Connection |
 |---|---|---|---|
 | Firmware | ESP32-S3 | Capture, quality, embedding, identity matching, presence, pending queue | Wi-Fi HTTPS to device API; USB diagnostics |
-| Local Manager page | Served by ESP32; opened in a LAN browser | Manager face authentication and employee management | Private LAN HTTP to the board; board calls server HTTPS |
+| Local Manager page | Served by ESP32; opened in a LAN browser | Edge face or Server-verified Manager account authentication and employee management | Private LAN HTTP to the board; account password goes directly from browser to Server HTTPS |
 | Device API | Server computer | Validate uploads, canonical gallery, Manager authority and identity transactions | HTTPS 8766; PostgreSQL |
 | Attendance website | Server computer | Employee self-service, Manager history/corrections/audit/CSV | HTTPS 8000; same PostgreSQL |
 | Image deadline worker | Server computer | Delete expired private images while retaining metadata | Same PostgreSQL and private image directory |
@@ -19,7 +19,12 @@ ESP32-S3 is the SRS v1.3 board. Physical acceptance measurements are pending.
 
 The laptop may host all computer-side components. The USB viewer is optional for
 attendance; it neither performs recognition nor holds the authoritative gallery.
+It owns one USB serial reader and shares its latest-frame MJPEG stream with both
+the Attendance Preview and a Manager page opened from that viewer.
 The ESP32 never connects directly to PostgreSQL. A browser does not run the model.
+The explicit local-admin bootstrap creates a non-staff Manager Employee with
+`recognition_enabled=false`; it is absent from Edge snapshots and attendance
+reports until face capture commits through Local Manager Mode.
 
 ```mermaid
 flowchart LR
@@ -31,7 +36,7 @@ flowchart LR
     API --> DB[(Canonical PostgreSQL)]
     DB -->|Publish V3 snapshot| API
     API -->|HTTPS gallery| Cache
-    Local[Local Manager browser] -->|LAN, fresh face at camera| Edge[ESP32 Manager state]
+    Local[Local Manager browser] -->|LAN, face or HTTPS account login| Edge[ESP32 Manager state]
     Edge -->|HTTPS session and employee transaction| API
     Web[Employee and Manager website] -->|Read records, atomic corrections and audit| DB
     Browser[Web browser] -->|HTTPS| Web
@@ -117,10 +122,11 @@ samples and maps a chosen enrolled Manager to a named account. Staff flags do no
 establish a business role. The bootstrap can create a dedicated non-staff account
 atomically; it cannot choose which person is the boss.
 
-For operational changes, authenticate a fresh Manager face at the board, then
-capture the employee face for add/update. Delete requires confirmation and a fresh
-Manager reauthentication bound to the exact target/version. A session expires
-locally and on the server after 180 seconds idle; status polling does not renew it.
+For operational changes, authenticate a fresh Manager face at the board or use
+the HTTPS Server login form for an active linked Manager account, then capture
+the employee face for add/update. Delete requires confirmation and fresh
+reauthentication by the same Manager bound to the exact target/version. A session expires
+locally and on the server after 10 minutes idle per authorized amendment A3; status polling does not renew it.
 Offline CRUD cannot claim success. A database commit and an applied device cache
 are distinct states, with separate retry feedback. Deactivation preserves history.
 Operational employee and face-data changes go through the authenticated firmware
@@ -129,9 +135,11 @@ An explicit exit returns to the viewer when the session started there.
 
 With `--test-manager`, the viewer serves a copy of the firmware page with
 browser-local sample employees. It reads the camera and fresh face count over
-USB, simulates opening a Manager session when one face is present, and discards
-sample changes on reload. Firmware, PostgreSQL, and the Device API continue
-their regular operation.
+USB, simulates opening a Manager session as soon as at least one face is present
+(without identity matching), and discards sample changes on reload. This is a
+loopback-only UI simulation; real firmware Manager authentication remains
+face-matched. Firmware, PostgreSQL, and the Device API continue their regular
+operation.
 [Manager test setup](SETUP.md#thu-che-do-quan-ly)
 
 ## Data locations

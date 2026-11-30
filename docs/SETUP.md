@@ -145,6 +145,20 @@ Nếu cần tạo tài khoản mới, dùng lệnh sau. Lệnh sẽ hỏi mật 
 ./run-local.sh manage bootstrap_manager --employee-id CHOSEN_EMPLOYEE_ID --username boss --create-user
 ```
 
+Nếu chưa có khuôn mặt Quản lý nào dùng được, có thể tạo một tài khoản local
+admin tạm thời bằng lệnh triển khai tại máy chủ:
+
+```bash
+./run-local.sh manage bootstrap_local_admin --generate-password
+```
+
+Lệnh tạo tài khoản `admin` không có quyền Django staff và Employee
+`initial-manager` chưa đăng ký khuôn mặt; mật khẩu ngẫu nhiên chỉ hiện một
+lần. Đăng nhập trang điều khiển tại chỗ bằng mật khẩu đó, chọn **Đăng ký khuôn
+mặt** cho `initial-manager`, rồi chụp khuôn mặt của chính người dùng. Employee
+này chưa được đưa vào gallery hoặc báo cáo điểm danh cho tới khi đăng ký thành
+công. Lệnh không sửa hoặc nhận diện lại các mẫu/nhân viên đã có.
+
 Thay mã mẫu bằng mã nhân viên đã nhập ở bước trên. `boss` là tên đăng nhập
 ví dụ do bạn chọn. Nếu thấy `Employee matching query does not exist`, kiểm
 tra việc nhập thư viện, mã nhân viên và cơ sở dữ liệu đang kết nối. Tài
@@ -244,10 +258,12 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 
 Để quản lý nhân viên, chọn **Mở điều khiển tại chỗ** từ trình xem camera
 khi ESP32-S3 đã có IP Wi-Fi. Trang thiết bị mở trong cùng thẻ trình duyệt.
-Chọn **Mở chế độ quản lý**, canh mặt theo hình trực tiếp và bấm **Xác thực
-khuôn mặt** khi nút sáng. Thiết bị cần nhận diện đúng người có vai trò
-Quản lý. Thêm hoặc sửa nhân viên cần chụp khuôn mặt mới.
-Ngừng hoạt động cần xác nhận và xác thực lại cho đúng nhân viên và phiên
+Chọn **Mở chế độ quản lý**. Bạn có thể canh mặt theo hình trực tiếp và bấm
+**Xác thực khuôn mặt**, hoặc đăng nhập bằng tài khoản/mật khẩu đã liên kết với
+nhân viên có vai trò Quản lý. Đăng nhập mật khẩu cần trình duyệt tin cậy CA
+HTTPS của API. Thêm hoặc sửa nhân viên cần chụp khuôn mặt mới.
+Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng tài khoản Quản lý hoặc
+khuôn mặt của đúng Quản lý đang đăng nhập, cho đúng nhân viên và phiên
 bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,
 dùng nút **Đồng bộ lại thiết bị**.
 
@@ -255,7 +271,7 @@ dùng nút **Đồng bộ lại thiết bị**.
 Quản lý. Bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
 và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB.
 Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình chờ trên
-trang thiết bị. Sau 180 giây không thao tác, thiết bị tự tiếp tục điểm danh.
+trang thiết bị. Sau 10 phút không thao tác, thiết bị tự tiếp tục điểm danh.
 Việc trang tự làm mới không kéo dài phiên.
 [Giao thức Quản lý tại chỗ](LOCAL_MANAGER_PROTOCOL.md)
 
@@ -271,8 +287,8 @@ của ESP32-S3 đang kết nối.
 ```
 
 Mở [trình xem](http://127.0.0.1:8765/) và kiểm tra nhãn **Chế độ thử · Quản lý
-mẫu**. Chọn **Mở chế độ quản lý** và đưa một khuôn mặt vào khung. Khi ESP32-S3
-phát hiện đúng một khuôn mặt trong ảnh mới, trang tự mở phiên Quản lý mẫu
+mẫu**. Chọn **Mở chế độ quản lý** và đưa người vào khung. Khi ESP32-S3
+phát hiện ít nhất một khuôn mặt trong ảnh mới, trang tự mở phiên Quản lý mẫu
 mà không so khớp danh tính. Thử thêm, sửa hoặc ngừng hoạt động nhân viên mẫu,
 rồi bấm **Thoát phiên thử**. Dùng thông tin đăng nhập tự đặt khi thử thêm.
 

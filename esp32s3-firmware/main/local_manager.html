@@ -37,8 +37,12 @@ li small{display:block;color:var(--muted);font-size:.875rem}
 .guide{position:relative;display:grid;place-items:center;width:min(100%,320px);aspect-ratio:4/3;margin:12px auto 16px;border-radius:16px;overflow:hidden;background:#17362f}
 .guide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .guide img:not([hidden])+span{position:absolute;width:59%;height:88%;border:2px dashed #80ead0;border-radius:24px;pointer-events:none}
+#face-feedback{position:absolute;z-index:1;top:10px;left:10px;right:10px;margin:0;padding:8px 10px;border-radius:12px;background:#10251fdc;color:#fff;text-align:center;font-weight:750}
+.guide.face-ready img:not([hidden])+span{border:3px solid #80ead0;box-shadow:0 0 18px #80ead0aa}
+.guide.face-pulse{animation:face-pulse .8s ease-out 1}
+@keyframes face-pulse{0%{box-shadow:0 0 0 0 #80ead0cc}65%{box-shadow:0 0 0 12px #80ead055}100%{box-shadow:0 0 0 0 #80ead000}}
 #preview-note{padding:12px;text-align:center;color:white}
-@media (prefers-reduced-motion:reduce){button{transition:none}}
+@media (prefers-reduced-motion:reduce){button{transition:none}.guide.face-pulse{animation:none}}
 </style>
 <main>
   <header>
@@ -47,16 +51,23 @@ li small{display:block;color:var(--muted);font-size:.875rem}
     <span id="expiry" hidden></span>
   </header>
   <p id="message" class="notice" role="status">Đang kết nối thiết bị…</p>
+  <div id="guide" class="guide" hidden>
+    <img id="camera-preview" alt="Hình ảnh trực tiếp từ camera thiết bị" hidden>
+    <span aria-hidden="true"></span>
+    <p id="face-feedback" hidden aria-live="polite"></p>
+    <p id="preview-note">Đang chờ hình camera…</p>
+  </div>
   <section id="session">
     <h1 id="mode">Điều khiển tại chỗ</h1>
-    <div id="guide" class="guide" hidden>
-      <img id="camera-preview" alt="Hình ảnh trực tiếp từ camera thiết bị" hidden>
-      <span aria-hidden="true"></span>
-      <p id="preview-note">Đang chờ hình camera…</p>
-    </div>
     <p id="instruction" hidden></p>
     <button id="start" class="primary" type="button" disabled>Mở chế độ quản lý</button>
     <button id="verify" class="primary" type="button" hidden>Xác thực khuôn mặt</button>
+    <form id="password-login" hidden autocomplete="on">
+      <p>Hoặc đăng nhập bằng tài khoản Quản lý.</p>
+      <label>Tên đăng nhập<input id="manager-username" maxlength="150" autocomplete="username" required></label>
+      <label>Mật khẩu<input id="manager-password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">Đăng nhập</button>
+    </form>
     <button id="remove" class="primary danger" type="button" hidden>Xác nhận ngừng hoạt động</button>
     <button id="cancel-delete" class="primary secondary" type="button" hidden>Hủy</button>
   </section>
@@ -93,9 +104,10 @@ const viewer = new URL(document.referrer || location.href);
 const fromViewer = new URLSearchParams(location.search).get('from') === 'camera' &&
   viewer.origin !== location.origin && viewer.protocol === 'http:' &&
   /^(?:localhost|(?:127|10)\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(viewer.hostname);
+const usbPreviewUrl = window.managerUsbStreamUrl ||
+  (fromViewer ? new URL('/stream', viewer.origin).href : '');
 let state = {mode:'connecting'}, editing = null, editorOpen = false, deletion = null;
-let locked = false, revision = 0, feedback = '';
-let previewRequest = null, previewUrl = '';
+let locked = false, revision = 0, feedback = '', readyWas = false;
 
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
@@ -105,32 +117,7 @@ function clearPreview() {
   const image = $('camera-preview');
   image.hidden = true;
   image.removeAttribute('src');
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = '';
   $('preview-note').hidden = false;
-}
-
-async function refreshPreview() {
-  if ($('guide').hidden || locked || previewRequest) return;
-  const request = new AbortController();
-  previewRequest = request;
-  try {
-    const response = await fetch('/preview.jpg', {cache:'no-store', headers:{'X-Local-Control':'1'}, signal:request.signal});
-    if (!response.ok) throw Error();
-    const photo = await response.blob();
-    if (request.signal.aborted || $('guide').hidden) return;
-    const oldUrl = previewUrl;
-    previewUrl = URL.createObjectURL(photo);
-    const image = $('camera-preview');
-    image.src = previewUrl;
-    image.hidden = false;
-    $('preview-note').hidden = true;
-    if (oldUrl) URL.revokeObjectURL(oldUrl);
-  } catch {
-    if (!request.signal.aborted) clearPreview();
-  } finally {
-    previewRequest = null;
-  }
 }
 
 function render() {
@@ -150,10 +137,33 @@ function render() {
   $('editor').hidden = !showEditor;
   text('mode', deleting ? (delete_ready ? 'Ngừng hoạt động' : 'Xác thực lại') :
     verifying ? 'Xác thực quản lý' : 'Điểm danh tại chỗ');
-  $('guide').hidden = !verifying;
-  if (!verifying) {
-    previewRequest?.abort();
-    if (previewUrl) clearPreview();
+  const showCamera = verifying || (mode === 'enrolling' && showEditor);
+  $('guide').hidden = !showCamera;
+  const guide = $('guide');
+  guide.classList.toggle('face-ready', Boolean(face_ready));
+  if (face_ready && !readyWas) {
+    guide.classList.remove('face-pulse');
+    void guide.offsetWidth;
+    guide.classList.add('face-pulse');
+  } else if (!face_ready) {
+    guide.classList.remove('face-pulse');
+  }
+  readyWas = Boolean(face_ready);
+  const faceFeedback = $('face-feedback');
+  faceFeedback.hidden = !showCamera || !usbPreviewUrl;
+  text('face-feedback', face_ready ?
+    (mode === 'enrolling' ? '✓ Đã nhận khuôn mặt — có thể lưu nhân viên' : '✓ Đã nhận diện khuôn mặt Quản lý') :
+    (mode === 'enrolling' ? 'Đang tìm khuôn mặt…' : 'Đang quét khuôn mặt Quản lý…'));
+  if (!showCamera) {
+    clearPreview();
+  } else if (usbPreviewUrl) {
+    const image = $('camera-preview');
+    if (image.getAttribute('src') !== usbPreviewUrl) image.src = usbPreviewUrl;
+    image.hidden = false;
+    $('preview-note').hidden = true;
+  } else {
+    clearPreview();
+    text('preview-note', 'Để xem hình trực tiếp, hãy mở trang quản lý từ Camera điểm danh trên máy đang kết nối USB. Nhận diện vẫn chạy trên thiết bị.');
   }
   $('instruction').hidden = !verifying && !delete_ready;
   text('instruction', delete_ready ? `Ngừng hoạt động ${deletion?.name || 'nhân viên đã chọn'}? Lịch sử vẫn được giữ.` :
@@ -162,6 +172,8 @@ function render() {
   $('start').disabled = waiting || mode !== 'attendance';
   $('verify').hidden = !verifying;
   $('verify').disabled = waiting || !face_ready;
+  $('password-login').hidden = !verifying;
+  for (const input of $('password-login').querySelectorAll('input,button')) input.disabled = waiting;
   $('remove').hidden = !delete_ready;
   $('remove').disabled = waiting || retry_pending;
   $('cancel-delete').hidden = !deleting || retry_pending;
@@ -175,7 +187,7 @@ function render() {
   $('retry').hidden = !managing || !retry_pending;
   $('apply').hidden = !managing || !pendingGallery || retry_pending;
   $('retry').disabled = $('apply').disabled = $('exit').disabled = waiting;
-  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã chụp khuôn mặt.' : 'Đưa một khuôn mặt vào camera.') : '');
+  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã nhận khuôn mặt. Bấm “Lưu nhân viên” để hoàn tất.' : 'Đang tìm khuôn mặt. Đưa một khuôn mặt vào khung hình, nhìn thẳng và đủ sáng.') : '');
   const notice = waiting ? 'Đang xử lý…' : (retry_pending ? 'Chưa xác nhận được thay đổi. Hãy gửi lại.' : feedback || (
     pendingGallery ? 'Máy chủ đã lưu. Thiết bị chưa cập nhật.' :
     mode === 'connecting' ? 'Đang kết nối thiết bị…' : managing || verifying ? 'Đã tạm dừng điểm danh.' : ''));
@@ -209,7 +221,7 @@ async function command(action, fields = {}) {
     });
     const next = await response.json();
     if (!response.ok) {
-      feedback = response.status === 401 ? 'Hãy xác thực lại khuôn mặt quản lý.' : 'Chưa thể thực hiện. Vui lòng thử lại.';
+      feedback = response.status === 401 ? 'Hãy xác thực lại bằng khuôn mặt hoặc tài khoản Quản lý.' : 'Chưa thể thực hiện. Vui lòng thử lại.';
       return;
     }
     feedback = next.message || '';
@@ -254,16 +266,16 @@ function roster(people) {
     const edit = document.createElement('button');
     const remove = document.createElement('button');
     name.textContent = person.name;
-    label.textContent = `${person.employee_id} · ${person.role === 'manager' ? 'Quản lý' : 'Nhân viên'}`;
+    label.textContent = `${person.employee_id} · ${person.role === 'manager' ? 'Quản lý' : 'Nhân viên'}${person.recognition_enabled === false ? ' · Chưa đăng ký khuôn mặt' : ''}`;
     actions.className = 'actions';
     edit.type = remove.type = 'button';
     edit.className = 'secondary';
-    edit.textContent = 'Sửa';
+    edit.textContent = person.recognition_enabled === false ? 'Đăng ký khuôn mặt' : 'Sửa';
     edit.onclick = () => openEditor(person);
     remove.className = 'text-danger';
     remove.textContent = 'Ngừng hoạt động';
     remove.onclick = () => {
-      if (!confirm(`Ngừng hoạt động ${person.name}? Bạn cần xác thực lại khuôn mặt.`)) return;
+      if (!confirm(`Ngừng hoạt động ${person.name}? Bạn cần xác thực lại bằng khuôn mặt hoặc tài khoản Quản lý.`)) return;
       deletion = person;
       command('delete_begin',{employee_id:person.employee_id,version:person.version,confirmed:true});
     };
@@ -296,6 +308,44 @@ $('start').onclick = () => command('start');
 $('verify').onclick = async () => {
   const next = await command('verify');
   if (next?.mode === 'manager' && !next.delete_ready) command('list');
+};
+$('password-login').onsubmit = async event => {
+  event.preventDefault();
+  const username = $('manager-username').value;
+  const password = $('manager-password').value;
+  const challenge = state.password_challenge, deviceId = state.device_id, apiUrl = state.password_auth_url;
+  $('manager-password').value = '';
+  if (!challenge || !deviceId || !apiUrl || locked) return;
+  if (!apiUrl.startsWith('https://')) {
+    feedback = 'Đăng nhập bằng mật khẩu yêu cầu kết nối HTTPS hợp lệ.'; render(); return;
+  }
+  locked = true; feedback = ''; render();
+  let grant = '';
+  try {
+    const endpoint = new URL('/v2/manager/password-authenticate', apiUrl);
+    endpoint.searchParams.set('device_id', deviceId);
+    const response = await fetch(endpoint, {method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
+      referrerPolicy:'no-referrer', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({device_id:deviceId,challenge,username,password})});
+    const result = await response.json();
+    if (!response.ok) {
+      feedback = response.status === 429 ? 'Đăng nhập bị tạm khóa 5 phút do nhập sai nhiều lần.' :
+        response.status === 401 ? 'Tên đăng nhập hoặc mật khẩu không đúng.' : 'Không thể xác thực. Kiểm tra kết nối HTTPS và thử lại.';
+    } else {
+      grant = result.grant || '';
+      if (!grant) feedback = 'Máy chủ không cấp được quyền đăng nhập.';
+    }
+  } catch {
+    feedback = 'Không kết nối HTTPS đến máy chủ. Kiểm tra mạng và chứng chỉ CA trên trình duyệt.';
+  } finally {
+    locked = false; render();
+  }
+  if (grant) {
+    const next = await command('password_redeem',{grant});
+    if (next?.mode === 'manager' && !next.delete_ready) command('list');
+  } else if (feedback.includes('5 phút')) {
+    await command('cancel_auth');
+  }
 };
 $('exit').onclick = async () => {
   const next = await command('exit');
@@ -344,6 +394,5 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 poll();
-setInterval(refreshPreview, 350);
 </script>
 </html>

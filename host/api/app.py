@@ -23,7 +23,8 @@ from .detections import store_detection
 from .gallery import publish_gallery
 from . import manager
 from .schemas import (AttendanceEvent, DetectionMetadata, EventAck, EmployeeChange,
-                      ManagerAuthentication, ManagerChallenge, ManagerRequest)
+                      ManagerAuthentication, ManagerChallenge, ManagerPasswordAuthentication,
+                      ManagerPasswordRedeem, ManagerRequest)
 from .storage import check_storage, store_event
 
 
@@ -107,12 +108,39 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     secure=[Depends(authorize)]
 
     @app.post('/v2/manager/challenge', dependencies=secure, tags=['Local Manager'])
-    def manager_challenge(data: ManagerChallenge):
-        return manager.challenge(data, database_url, device_id)
+    def manager_challenge(data: ManagerChallenge, request: Request):
+        origin = 'http://' + request.client.host if request.client else ''
+        return manager.challenge(data, database_url, device_id, origin)
 
     @app.post('/v2/manager/authenticate', dependencies=secure, tags=['Local Manager'])
     def manager_authenticate(data: ManagerAuthentication):
         return manager.authenticate(data, database_url, device_id)
+
+    @app.options('/v2/manager/password-authenticate', tags=['Local Manager'])
+    def manager_password_preflight(request: Request, device_id: str):
+        origin = request.headers.get('origin', '')
+        if not manager.password_origin_allowed(database_url, device_id, origin):
+            return Response(status_code=403)
+        return Response(status_code=204, headers={
+            'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST',
+            'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Private-Network': 'true',
+            'Access-Control-Max-Age': '20', 'Vary': 'Origin', 'Cache-Control': 'no-store'})
+
+    @app.post('/v2/manager/password-authenticate', tags=['Local Manager'])
+    def manager_password_authenticate(data: ManagerPasswordAuthentication, request: Request):
+        origin = request.headers.get('origin', '')
+        allowed = manager.password_origin_allowed(database_url, data.device_id, origin)
+        if not allowed:
+            return JSONResponse({'error': 'Local Manager challenge origin is invalid'}, status_code=403)
+        headers = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': 'no-store'}
+        try:
+            return JSONResponse(manager.authenticate_password(data, database_url, device_id, origin), headers=headers)
+        except HTTPException as exc:
+            return JSONResponse({'error': exc.detail}, status_code=exc.status_code, headers=headers)
+
+    @app.post('/v2/manager/password-redeem', dependencies=secure, tags=['Local Manager'])
+    def manager_password_redeem(data: ManagerPasswordRedeem):
+        return manager.redeem_password_grant(data, database_url, device_id)
 
     @app.post('/v2/manager/employees', dependencies=secure, tags=['Local Manager'])
     def manager_employees(data: ManagerRequest):

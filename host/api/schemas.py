@@ -86,6 +86,20 @@ class ManagerAuthentication(BaseModel):
     session_token: Secret | None = None
 
 
+class ManagerPasswordAuthentication(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    device_id: EdgeID
+    challenge: Secret
+    username: Annotated[str, Field(min_length=1, max_length=150)]
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class ManagerPasswordRedeem(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    device_id: EdgeID
+    grant: Secret
+
+
 class EmployeeChange(ManagerRequest):
     operation_id: Annotated[str, Field(min_length=1, max_length=96, pattern=r'^[A-Za-z0-9_-]+$')]
     action: Literal['create', 'update', 'delete']

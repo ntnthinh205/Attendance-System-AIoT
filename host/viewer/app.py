@@ -235,9 +235,7 @@ def main():
             elif path == '/manager-demo.js' and demo_script is not None:
                 code, mime, body = 200, 'text/javascript; charset=utf-8', demo_script
             elif path == '/manager-demo-camera' and args.test_manager:
-                return self.json_response(200, dict(sequence=face_sequence, single=bool(fresh and face and face.get('faces') == 1)))
-            elif path == '/frame.jpg':
-                code, mime, body = (200, 'image/jpeg', frame) if frame else (503, 'text/plain', b'Waiting for camera')
+                return self.json_response(200, dict(sequence=face_sequence, present=bool(fresh and face and face.get('faces', 0) >= 1)))
             elif path == '/face':
                 code, mime, body = 410, 'application/json', b'{"error":"Face vectors stay on the Edge; use local Manager Mode"}'
             elif path == '/status':

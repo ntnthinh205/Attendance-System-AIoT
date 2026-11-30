@@ -19,7 +19,7 @@ def publish_locked_gallery(connection, threshold, margin):
             t.version AS template_version, t.embedding
             FROM attendance_employee e LEFT JOIN attendance_facetemplate t
                 ON t.employee_id=e.id AND t.is_active
-            WHERE e.is_active ORDER BY e.employee_id''').fetchall()
+            WHERE e.is_active AND e.recognition_enabled ORDER BY e.employee_id''').fetchall()
     if any(person['embedding'] is None for person in people):
         raise ValueError('An active Employee has no template; refusing a partial snapshot')
     binary, members, revision = canonical_snapshot(people, threshold, margin)

@@ -90,8 +90,8 @@ their hashes, paths and expiry metadata live in PostgreSQL.
 5. `web/config/urls_live.py` → attendance `views.py` → `selectors.py` → templates:
    follow a browser request into a rendered page.
 
-Employee add/edit/delete belongs to the ESP32's local, face-authenticated Manager
-workflow, which commits to the server. The website handles attendance and
+Employee add/edit/delete belongs to the ESP32's local Manager workflow, opened
+by Edge face match or HTTPS-verified Manager account login, and commits to the server. The website handles attendance and
 corrections. The USB viewer is read-only. These boundaries preserve C02 and
 C10–C12 of the SRS; account staff flags do not establish the Manager role.
 

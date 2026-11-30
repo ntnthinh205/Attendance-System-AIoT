@@ -3,7 +3,6 @@
 
 void app_main(void)
 {
-    camera_preview_init();
     hybrid_recognition_start();
     camera_stream_run();
 }

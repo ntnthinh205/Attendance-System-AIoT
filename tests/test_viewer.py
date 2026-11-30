@@ -97,6 +97,11 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(status['recognition']['status'], 'unavailable')
                 self.assertFalse(status['enrollment_enabled'])
                 self.assertNotIn('embedding', status['face'])
+                with urlopen(base+'/stream', timeout=2) as attendance_stream, \
+                        urlopen(base+'/stream', timeout=2) as manager_stream:
+                    for stream in (attendance_stream, manager_stream):
+                        self.assertIn('multipart/x-mixed-replace', stream.headers['Content-Type'])
+                        self.assertIn(b'\xff\xd8\xff\xd9', stream.read(256))
                 with self.assertRaises(urllib.error.HTTPError) as vectors:
                     urlopen(base+'/face')
                 self.assertEqual(vectors.exception.code, 410)
@@ -161,6 +166,15 @@ class HttpTests(unittest.TestCase):
                 process.terminate()
                 process.communicate(timeout=5)
 
+    def test_manager_preview_uses_shared_usb_stream_without_snapshot_polling(self):
+        manager_page = (ROOT / 'esp32s3-firmware/main/local_manager.html').read_text(encoding='utf-8')
+        demo_script = (ROOT / 'host/viewer/manager-demo.js').read_text(encoding='utf-8')
+        self.assertIn("new URL('/stream', viewer.origin)", manager_page)
+        self.assertIn('window.managerUsbStreamUrl', manager_page)
+        self.assertNotIn("fetch('/preview.jpg'", manager_page)
+        self.assertNotIn('setInterval(refreshPreview', manager_page)
+        self.assertIn("window.managerUsbStreamUrl = '/stream'", demo_script)
+
     def test_manager_demo_is_loopback_only(self):
         result = subprocess.run([sys.executable, '-m', 'host.viewer', '--no-browser',
                                  '--host', '0.0.0.0', '--test-manager'], cwd=ROOT,
@@ -168,7 +182,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('loopback', result.stderr)
 
-    def test_manager_demo_uses_face_count_and_keeps_changes_in_the_tab(self):
+    def test_manager_demo_auto_passes_with_any_face_and_keeps_changes_in_the_tab(self):
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -221,9 +235,7 @@ class HttpTests(unittest.TestCase):
             for _ in range(2):
                 with page.expect_response('**/manager-demo-camera') as camera_response:
                     pass
-                self.assertFalse(camera_response.value.json()['single'])
-            expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
-            count.write_text('1')
+                self.assertTrue(camera_response.value.json()['present'])
             expect(page.locator('#roster')).to_contain_text('Nguyễn Minh An')
             page.locator('#new').click()
             page.locator('#employee-id').fill('NV-DEMO')

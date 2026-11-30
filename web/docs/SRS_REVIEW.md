@@ -4,7 +4,8 @@ This review records the original gaps. For current implementation and
 verification, see the [evidence ledger](../../docs/PIPELINE_PROGRESS.md) and
 [acceptance plan](../../docs/ACCEPTANCE_PLAN.md).
 
-Reviewed against `web/Report.pdf`, v1.2 Approved, 17 October 2026.
+Reviewed against `web/Report.pdf`, SRS v1.3 (27 November 2026); the historical
+review entries below retain their original v1.2 context.
 Page references below are the **printed** pages (1–52). This document records
 implementation status; it does not amend the baseline or approve missing Musts.
 This is a historical review of v1.2. The v1.3 revision in the current report
@@ -15,7 +16,7 @@ designates ESP32-S3 as the acceptance board.
 ```mermaid
 flowchart LR
     Camera --> Edge[Edge: detection, quality, embedding, identity matching]
-    Local[Local Control Interface: Manager face authentication and Employee CRUD] <--> Edge
+    Local[Local Control Interface: Manager face or account authentication and Employee CRUD] <--> Edge
     Local -->|Authorized device workflow; server must be available| Server[Server: canonical Employee and Face Data]
     Server -->|Versioned, integrity-checked snapshot| Edge
     Edge -->|Detection metadata and JPEG; retry until commit ACK| Backend[Backend: validation and attendance business rules]
@@ -42,6 +43,7 @@ the entire identity workflow as deferred did not satisfy the approved SRS.
 | U001/U008; §4.1.8, p. 40 | Unknown results were never uploaded. | New firmware queues `result=unknown`, empty Employee ID. API persists it; migration 0003 adds a constrained result column. History displays Unknown; daily attendance and CSV exclude it. Images remain missing. |
 | §4.1.8, p. 40; N12 | Board could display a saved event without a trustworthy calendar clock. | New firmware reports `clock_unready` and does not save a new event until its calendar clock is available. API still preserves old queued unsynced events explicitly, without inventing capture time or attendance. |
 | U002/U007; N16; C11–C12 | Viewer allowed unauthenticated enrollment into its local JSON; loopback/custom header substituted for Manager authorization. | `/enroll` fails closed with `403`, registration form removed, viewer reads only. **This removes an unsafe write path; it does not implement Manager Mode or complete F03–F05.** No substitute web management screen was added. |
+| U002/U007; F03; N16; N13–N15; N22 | SRS v1.3 specified face-only local Manager authentication and 180-second idle expiry. | At the user's explicit request, amendments A1/A3 allow Server-verified password login for active linked Manager accounts and set the device-bound idle session to 10 minutes. Password travels directly from browser to Server over verified HTTPS; Edge redeems a one-use grant. Face login remains available; delete reauthentication, attendance pause and no-secret logging remain required. See [`REQUIREMENTS_AMENDMENTS.md`](../../docs/REQUIREMENTS_AMENDMENTS.md). |
 | F08–F09/F13; N12; p. 40 | Live site showed min/max but no observed late/early labels or CSV. | Shared selectors implement capture-date min/max, weekday/time boundaries and simultaneous late/estimated-early labels. Live CSV and page use the same rows/labels, filters and staff guard. CSV escapes spreadsheet formulas. No absence is fabricated without an active Employee roster. Corrected effective times are still missing. |
 | C06–C07; p. 34 | Up to 128 metadata-only NVS events; no per-event metadata bound. | New records limited to 20 pending and 512 metadata bytes. Existing pending records are preserved and may drain even above the new limit. **C06 remains unmet:** this is still a legacy NVS metadata queue, not a 20-image PSRAM queue. No image-based acceptance is claimed. |
 
@@ -57,7 +59,7 @@ move map; no requirement, protocol or data migration changed in this refactor.
 | Requirement | Remaining work and acceptance implication |
 |---|---|
 | C01/C18; AT02/AT05 | Classic ESP32-CAM implementation/toolchain and measured resource profile are absent. Retained S3 development firmware builds to approximately 5.65 MiB, larger than the baseline target app partition `0x370000` (3.44 MiB). Do not deploy this image to classic ESP32-CAM or cite S3 results as proof of compliance. |
-| F03–F05; U002/U007; C10–C12/C16; N03/N16 | Implement canonical Employee ID/name/role/account/active history and Face Data lifecycle on the server; local device-bound face-authenticated Manager Mode, 180-second idle expiry, delete confirmation and fresh authentication, attendance suspension, CRUD duplicate checks and safe re-enrollment. Distinguish server commit from cache application and disable mutation while server is unavailable. `faces.json` lacks roles/accounts/activity history. Preserve existing identities and samples when migrating; never guess which person is a Manager. |
+| F03–F05; U002/U007; C10–C12/C16; N03/N16 | Core workflow is implemented: canonical Employee/Face Data on Server, device-bound local Manager Mode, face authentication plus the explicitly authorized account-password alternative, 10-minute idle expiry per A3, same-Manager delete reauthentication, attendance suspension, CRUD checks and commit/cache distinction. Automated integration coverage exists; physical camera enrollment and hardware session-expiry evidence remain pending. `faces.json` is an explicit initial import only; existing identities/history must not be reassigned to guess a Manager. |
 | F02/F06/F07; C06–C09; N02/N05/N09/N10 | Capture and retain the **corresponding** JPEG with every recognized/Unknown detection; implement bounded PSRAM queue and ownership of image buffers; preserve pending legacy events during migration. Upload, validate and commit both image and metadata before ACK. Metadata-only idempotency tests do not satisfy AT06–AT08 image requirements. |
 | F08–F09; C14–C16; N11/N12 | Validate Employee identity/activity/version at capture time, including late records. Current orphan IDs remain inspectable legacy events rather than verified Employee records. Add canonical Attendance with automatic and corrected values. Compute absence only after the weekday ends and within active Employee dates; preserve corrections during late ingestion. |
 | F10; U005/U009; N13 | Live access is still Django active staff access, not the SRS Employee/Manager domain roles. Link web accounts to canonical Employees, enable self-only employee attendance/password changes and enforce business Manager permissions on every route. Preserve existing accounts; do not infer role from `is_staff` during migration. |

@@ -87,7 +87,8 @@ def row_for_day(employee, day, record=None, now=None, full_active_day=True):
 
 
 def canonical_attendance(data, actor, manager=False):
-    employees = Employee.objects.all().order_by('employee_id') if manager else Employee.objects.filter(pk=actor.pk)
+    employees = (Employee.objects.filter(recognition_enabled=True).order_by('employee_id') if manager else
+                 Employee.objects.filter(pk=actor.pk, recognition_enabled=True))
     if data['employee_id']:
         employees = employees.filter(employee_id=data['employee_id'])
     employees = list(employees)

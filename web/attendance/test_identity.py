@@ -11,7 +11,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from host.gallery.database import FaceDatabase
-from .identity import bootstrap_manager, import_face_gallery
+from .identity import bootstrap_local_admin, bootstrap_manager, import_face_gallery
 from .models import Employee, EmployeeActivity, Event, FaceTemplate
 
 
@@ -104,3 +104,18 @@ class IdentityTests(TestCase):
             bootstrap_manager(self.person['id'],'boss',password='123')
         self.assertFalse(get_user_model().objects.filter(username='boss').exists())
         self.assertFalse(Employee.objects.filter(role='manager').exists())
+
+    def test_local_admin_bootstrap_has_no_face_or_staff_privilege_and_refuses_replacement(self):
+        import_face_gallery(self.path)
+        password='Synthetic-local-admin-secret-203941!'
+        admin=bootstrap_local_admin(password)
+        self.assertEqual((admin.employee_id,admin.role,admin.recognition_enabled),
+                         ('initial-manager','manager',False))
+        self.assertFalse(admin.templates.exists())
+        self.assertTrue(admin.user.check_password(password))
+        self.assertFalse(admin.user.is_staff)
+        self.assertFalse(admin.user.is_superuser)
+        self.assertEqual(admin.activity.count(),1)
+        with self.assertRaisesRegex(ValueError,'already exists'):
+            bootstrap_local_admin('Another-local-admin-secret-834190!')
+        self.assertEqual(Employee.objects.filter(employee_id='initial-manager').count(),1)

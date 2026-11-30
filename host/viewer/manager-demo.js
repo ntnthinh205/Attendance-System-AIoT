@@ -1,3 +1,5 @@
+window.managerUsbStreamUrl = '/stream';
+
 const managerDemoRequest = (() => {
   const employees = new Map([
     ['NV-MAU', {employee_id:'NV-MAU', name:'Nguyễn Minh An', role:'employee', version:1}]
@@ -5,7 +7,7 @@ const managerDemoRequest = (() => {
   let mode = 'attendance', deadline = 0, captureAfter = 0;
   let faceReady = false, deleteTarget = null, deleteReady = false;
 
-  function enter(next, seconds = 180) {
+  function enter(next, seconds = 600) {
     mode = next;
     deadline = next === 'attendance' ? 0 : Date.now() + seconds * 1000;
     faceReady = false;
@@ -39,19 +41,16 @@ const managerDemoRequest = (() => {
       if (path === '/status') return status({message:'Phiên thử đã hết hạn.'});
     }
     const verifying = mode === 'authenticating' || mode === 'reauthenticating';
-    if (path === '/preview.jpg' && verifying) {
-      return fetch('/frame.jpg', {cache:'no-store', signal:options.signal});
-    }
     if (path === '/status') {
       if (verifying || (mode === 'enrolling' && !faceReady)) {
         const requestedDeadline = deadline;
-        const {sequence, single} = await camera();
+        const {sequence, present} = await camera();
         if (deadline !== requestedDeadline) return status();
         if (deadline && Date.now() >= deadline) {
           attendance();
           return status({message:'Phiên thử đã hết hạn.'});
         }
-        if (single && sequence > captureAfter) {
+        if (present && sequence > captureAfter) {
           if (verifying) {
             deleteReady = mode === 'reauthenticating';
             enter('manager');
@@ -69,7 +68,7 @@ const managerDemoRequest = (() => {
       return status();
     }
     if (action === 'start' && mode === 'attendance') {
-      await captureFor('authenticating', 30);
+      await captureFor('authenticating', 120);
       return status();
     }
     if (action === 'list' && mode === 'manager' && !deleteReady) {
@@ -83,7 +82,7 @@ const managerDemoRequest = (() => {
       return status();
     }
     if (action === 'enroll' && mode === 'manager' && !deleteReady) {
-      await captureFor('enrolling', 180);
+      await captureFor('enrolling', 600);
       return status();
     }
     const employee = employees.get(employee_id);
@@ -99,7 +98,7 @@ const managerDemoRequest = (() => {
     }
     if (action === 'delete_begin' && mode === 'manager' && !deleteReady && confirmed && employee?.version === version) {
       deleteTarget = employee_id;
-      await captureFor('reauthenticating', 30);
+      await captureFor('reauthenticating', 120);
       return status();
     }
     if (action === 'remove' && mode === 'manager' && deleteReady) {

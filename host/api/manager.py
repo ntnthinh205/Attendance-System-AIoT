@@ -15,6 +15,8 @@ from psycopg.types.json import Jsonb
 from host.gallery.database import normalized
 from .gallery import publish_locked_gallery
 
+MANAGER_SESSION_IDLE_SECONDS = 600
+
 
 def digest(value):
     return hashlib.sha256(value.encode('ascii')).hexdigest()
@@ -58,10 +60,10 @@ def authorize_session(connection, row, token, now):
 
 def touch(connection, device_id, now):
     connection.execute('UPDATE attendance_devicemanagersession SET expires_at=%s WHERE device_id=%s',
-                       [now + timedelta(seconds=180), device_id])
+                       [now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS), device_id])
 
 
-def challenge(data, database_url, expected_device):
+def challenge(data, database_url, expected_device, challenge_origin):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         row = session_row(connection, data.device_id)
         if data.purpose == 'delete':
@@ -74,16 +76,18 @@ def challenge(data, database_url, expected_device):
         nonce = secrets.token_urlsafe(32)
         connection.execute('''INSERT INTO attendance_devicemanagersession
             (device_id, manager_id, token_hash, expires_at, challenge_hash, challenge_expires_at,
-             purpose, target_id, target_version, delete_proof_hash)
-            VALUES (%s,NULL,'',%s,%s,%s,%s,%s,%s,'')
+             purpose, target_id, target_version, delete_proof_hash, password_failures, password_locked_until,
+             challenge_origin, password_grant_hash, password_grant_expires)
+            VALUES (%s,NULL,'',%s,%s,%s,%s,%s,%s,'',0,NULL,%s,'',NULL)
             ON CONFLICT (device_id) DO UPDATE SET challenge_hash=EXCLUDED.challenge_hash,
             challenge_expires_at=EXCLUDED.challenge_expires_at, purpose=EXCLUDED.purpose,
             target_id=EXCLUDED.target_id, target_version=EXCLUDED.target_version, delete_proof_hash='',
+            challenge_origin=EXCLUDED.challenge_origin,password_grant_hash='',password_grant_expires=NULL,
             token_hash=CASE WHEN EXCLUDED.purpose='login' THEN '' ELSE attendance_devicemanagersession.token_hash END,
             manager_id=CASE WHEN EXCLUDED.purpose='login' THEN NULL ELSE attendance_devicemanagersession.manager_id END''',
-            [data.device_id, now, digest(nonce), now + timedelta(seconds=30), data.purpose,
-             data.target_id or '', data.target_version or 0])
-    return {'challenge': nonce, 'expires_in': 30, 'purpose': data.purpose}
+            [data.device_id, now, digest(nonce), now + timedelta(seconds=120), data.purpose,
+             data.target_id or '', data.target_version or 0, challenge_origin])
+    return {'challenge': nonce, 'expires_in': 120, 'purpose': data.purpose}
 
 
 def authenticate(data, database_url, expected_device):
@@ -114,17 +118,113 @@ def authenticate(data, database_url, expected_device):
         deleting = row['purpose'] == 'delete'
         connection.execute('''UPDATE attendance_devicemanagersession SET manager_id=%s,
             token_hash=%s, expires_at=%s, challenge_hash='', delete_proof_hash=%s WHERE device_id=%s''',
-            [manager['id'], row['token_hash'] if deleting else digest(token), now + timedelta(seconds=180),
+            [manager['id'], row['token_hash'] if deleting else digest(token),
+             now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS),
              digest(token) if deleting else '', data.device_id])
     return {'delete_proof' if deleting else 'session_token': token,
-            'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds())) if deleting else 180,
+            'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds()))
+                if deleting else MANAGER_SESSION_IDLE_SECONDS,
             'manager_id': data.employee_id}
+
+
+def password_origin_allowed(database_url, device_id, origin):
+    """Allow browser password submission only from this device's live local page."""
+    if not origin:
+        return False
+    try:
+        with psycopg.connect(database_url, connect_timeout=5, row_factory=dict_row) as connection:
+            row = connection.execute('''SELECT challenge_origin,challenge_expires_at,challenge_hash,purpose
+                FROM attendance_devicemanagersession WHERE device_id=%s''', [device_id]).fetchone()
+        return bool(row and row['challenge_origin'] == origin and row['challenge_hash'] and
+                    row['challenge_expires_at'] > datetime.now(timezone.utc) and row['purpose'] in ('login', 'delete'))
+    except psycopg.Error:
+        return False
+
+
+def authenticate_password(data, database_url, expected_device, origin):
+    """Verify the Manager account over browser HTTPS and return a one-use Edge grant."""
+    result = None
+    status = None
+    with transaction(database_url, data.device_id, expected_device) as (connection, now):
+        row = session_row(connection, data.device_id)
+        valid_challenge = bool(row and row['challenge_expires_at'] > now and row['challenge_hash'] and
+                               secrets.compare_digest(row['challenge_hash'], digest(data.challenge)))
+        if not valid_challenge or row['purpose'] not in ('login', 'delete'):
+            status = 401
+        elif origin != row['challenge_origin']:
+            status = 403
+        elif row['password_locked_until'] and row['password_locked_until'] > now:
+            connection.execute('UPDATE attendance_devicemanagersession SET challenge_hash=\'\' WHERE device_id=%s',
+                               [data.device_id])
+            status = 429
+        else:
+            current = None
+            if row['purpose'] == 'delete':
+                current = authorize_session(connection, row, data.session_token, now)
+            account = connection.execute('''SELECT e.id,e.employee_id,u.password
+                FROM attendance_employee e JOIN auth_user u ON u.id=e.user_id
+                WHERE u.username=%s AND u.is_active AND e.is_active AND e.role='manager' FOR UPDATE OF e''',
+                                         [data.username]).fetchone()
+            valid_password = False
+            if account:
+                try:
+                    valid_password = PBKDF2PasswordHasher().verify(data.password, account['password'])
+                except (TypeError, ValueError):
+                    valid_password = False
+            if not account or not valid_password or (current and current['id'] != account['id']):
+                failures = min(255, row['password_failures'] + 1)
+                locked_until = now + timedelta(minutes=5) if failures >= 5 else None
+                connection.execute('''UPDATE attendance_devicemanagersession
+                    SET password_failures=%s,password_locked_until=%s,
+                    challenge_hash=CASE WHEN %s THEN '' ELSE challenge_hash END
+                    WHERE device_id=%s''', [failures, locked_until, failures >= 5, data.device_id])
+                status = 429 if failures >= 5 else 401
+            else:
+                grant = secrets.token_urlsafe(32)
+                connection.execute('''UPDATE attendance_devicemanagersession SET manager_id=%s,
+                    challenge_hash='',password_grant_hash=%s,password_grant_expires=%s,
+                    password_failures=0,password_locked_until=NULL WHERE device_id=%s''',
+                    [account['id'], digest(grant), now + timedelta(seconds=30), data.device_id])
+                result = {'grant': grant, 'expires_in': 30}
+    if status == 429:
+        raise HTTPException(429, 'Too many failed Manager password attempts; wait five minutes')
+    if status:
+        raise HTTPException(status, 'Manager account or password is invalid')
+    return result
+
+
+def redeem_password_grant(data, database_url, expected_device):
+    with transaction(database_url, data.device_id, expected_device) as (connection, now):
+        row = session_row(connection, data.device_id)
+        if not row or not row['password_grant_hash'] or not row['password_grant_expires'] or \
+                row['password_grant_expires'] <= now or not secrets.compare_digest(
+                    row['password_grant_hash'], digest(data.grant)):
+            raise HTTPException(401, 'Manager password grant expired or already used')
+        deleting = row['purpose'] == 'delete'
+        if deleting and (not row['token_hash'] or row['expires_at'] <= now):
+            raise HTTPException(401, 'Manager session missing or expired; authenticate again')
+        manager = connection.execute(
+            '''SELECT e.id,e.employee_id FROM attendance_employee e JOIN auth_user u ON u.id=e.user_id
+               WHERE e.id=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
+            [row['manager_id']]).fetchone()
+        if not manager:
+            raise HTTPException(403, 'Manager authority is no longer active')
+        token = secrets.token_urlsafe(32)
+        connection.execute('''UPDATE attendance_devicemanagersession SET
+            token_hash=%s,expires_at=%s,delete_proof_hash=%s,password_grant_hash='',password_grant_expires=NULL
+            WHERE device_id=%s''', [row['token_hash'] if deleting else digest(token),
+                                   now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS),
+                                   digest(token) if deleting else '', data.device_id])
+    return {'delete_proof' if deleting else 'session_token': token,
+            'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds()))
+                if deleting else MANAGER_SESSION_IDLE_SECONDS,
+            'manager_id': manager['employee_id']}
 
 
 def employees(data, database_url, expected_device):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         authorize_session(connection, session_row(connection, data.device_id), data.session_token, now)
-        people = connection.execute('''SELECT e.employee_id,e.name,e.role,e.version,u.username
+        people = connection.execute('''SELECT e.employee_id,e.name,e.role,e.version,e.recognition_enabled,u.username
             FROM attendance_employee e LEFT JOIN auth_user u ON u.id=e.user_id
             WHERE e.is_active ORDER BY e.employee_id''').fetchall()
         touch(connection, data.device_id, now)
@@ -135,7 +235,8 @@ def logout(data, database_url, expected_device):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         authorize_session(connection, session_row(connection, data.device_id), data.session_token, now)
         connection.execute('''UPDATE attendance_devicemanagersession SET token_hash='', challenge_hash='',
-            delete_proof_hash='', expires_at=%s WHERE device_id=%s''', [now, data.device_id])
+            delete_proof_hash='',password_grant_hash='',password_grant_expires=NULL,
+            expires_at=%s WHERE device_id=%s''', [now, data.device_id])
     return {'status': 'closed'}
 
 
@@ -165,7 +266,8 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
         if data.action == 'create':
             if target:
                 raise HTTPException(409, 'Employee ID already exists, including preserved inactive identities')
-            count = connection.execute('SELECT count(*) AS count FROM attendance_employee WHERE is_active').fetchone()['count']
+            count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
+                WHERE is_active AND recognition_enabled''').fetchone()['count']
             if count >= 50:
                 raise HTTPException(409, 'The active gallery is limited to 50 employees')
         elif not target or not target['is_active'] or target['version'] != data.expected_version:
@@ -181,6 +283,9 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
         if data.action == 'update' and data.role == 'manager' and not connection.execute(
                 'SELECT id FROM auth_user WHERE id=%s AND is_active', [target['user_id']]).fetchone():
             raise HTTPException(409, 'An active linked account is required before granting Manager authority')
+        if data.action == 'update' and not target['recognition_enabled'] and (
+                target['role'] != 'manager' or data.role != 'manager'):
+            raise HTTPException(409, 'The password-provisioned Manager must enroll a face before changing role')
         if data.action == 'delete':
             if (session['purpose'] != 'delete' or session['target_id'] != data.employee_id or
                     session['target_version'] != data.expected_version or session['challenge_expires_at'] <= now or
@@ -207,8 +312,8 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                     VALUES (%s,NULL,FALSE,%s,'','','',FALSE,TRUE,%s) RETURNING id''',
                     [password_hash, data.username, now]).fetchone()
                 target = connection.execute('''INSERT INTO attendance_employee
-                    (employee_id,name,role,user_id,is_active,version,created_at)
-                    VALUES (%s,%s,%s,%s,TRUE,1,%s) RETURNING *''',
+                    (employee_id,name,role,user_id,is_active,version,created_at,recognition_enabled)
+                    VALUES (%s,%s,%s,%s,TRUE,1,%s,TRUE) RETURNING *''',
                     [data.employee_id, data.name, data.role, user['id'], now]).fetchone()
                 connection.execute('''INSERT INTO attendance_employeeactivity (employee_id,valid_from,valid_to)
                     VALUES (%s,%s,NULL)''', [target['id'], now])
@@ -216,12 +321,21 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
             else:
                 active = connection.execute('''SELECT version FROM attendance_facetemplate
                     WHERE employee_id=%s AND is_active''', [target['id']]).fetchone()
-                if not active or active['version'] >= 0xffffffff:
+                if not active and not target['recognition_enabled']:
+                    count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
+                        WHERE is_active AND recognition_enabled''').fetchone()['count']
+                    if count >= 50:
+                        raise HTTPException(409, 'The active gallery is limited to 50 templates')
+                    template_version, version = 1, target['version'] + 1
+                    connection.execute('''UPDATE attendance_employee SET name=%s,role=%s,version=%s,
+                        recognition_enabled=TRUE WHERE id=%s''', [data.name, data.role, version, target['id']])
+                elif not active or active['version'] >= 0xffffffff:
                     raise HTTPException(409, 'Active template version is missing or exhausted')
-                template_version, version = active['version'] + 1, target['version'] + 1
-                connection.execute('UPDATE attendance_facetemplate SET is_active=FALSE WHERE employee_id=%s AND is_active', [target['id']])
-                connection.execute('UPDATE attendance_employee SET name=%s,role=%s,version=%s WHERE id=%s',
-                                   [data.name, data.role, version, target['id']])
+                else:
+                    template_version, version = active['version'] + 1, target['version'] + 1
+                    connection.execute('UPDATE attendance_facetemplate SET is_active=FALSE WHERE employee_id=%s AND is_active', [target['id']])
+                    connection.execute('UPDATE attendance_employee SET name=%s,role=%s,version=%s WHERE id=%s',
+                                       [data.name, data.role, version, target['id']])
             connection.execute('''INSERT INTO attendance_facetemplate
                 (employee_id,model,dimensions,embedding,version,is_active,created_at)
                 VALUES (%s,'MBF_S8_V1',512,%s,%s,TRUE,%s)''', [target['id'], vector, template_version, now])

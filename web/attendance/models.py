@@ -11,6 +11,7 @@ class Employee(models.Model):
     employee_id = models.CharField(max_length=63, unique=True)
     name = models.CharField(max_length=80)
     role = models.CharField(max_length=8, choices=Role.choices, default=Role.EMPLOYEE)
+    recognition_enabled = models.BooleanField(default=True)
     user = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, blank=True,
                                on_delete=models.PROTECT, related_name='employee')
     is_active = models.BooleanField(default=True)
@@ -74,6 +75,11 @@ class DeviceManagerSession(models.Model):
     target_id = models.CharField(max_length=63, blank=True)
     target_version = models.PositiveIntegerField(default=0)
     delete_proof_hash = models.CharField(max_length=64, blank=True)
+    password_failures = models.PositiveSmallIntegerField(default=0)
+    password_locked_until = models.DateTimeField(null=True, blank=True)
+    challenge_origin = models.CharField(max_length=128, blank=True)
+    password_grant_hash = models.CharField(max_length=64, blank=True)
+    password_grant_expires = models.DateTimeField(null=True, blank=True)
 
 
 class ManagerOperation(models.Model):

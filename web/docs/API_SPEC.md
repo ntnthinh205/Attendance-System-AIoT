@@ -116,6 +116,6 @@ Encoding UTF-8; dùng csv writer, ngày YYYY-MM-DD, giờ HH:mm:ss theo UTC+07:0
 
 ## 5. Hợp đồng Edge hoãn
 
-Chưa có endpoint công khai cho CRUD Employee/FaceTemplate, tạo phiên Manager local hoặc tải gallery. Yêu cầu phải giữ khi thiết kế đợt đó: Manager xác thực khuôn mặt trên Edge, session gắn thiết bị hết hạn sau 180 giây không hoạt động; Delete xác thực lại; snapshot tối đa 128 KiB, version/checksum/model version, áp dụng nguyên bản; Employee ngừng hoạt động không mất lịch sử; server commit và Edge apply là hai trạng thái riêng.
+Không có endpoint công khai cho CRUD Employee/FaceTemplate hoặc tạo phiên Manager local. Manager xác thực trên Edge hoặc bằng tài khoản/mật khẩu theo amendment A1; phiên gắn thiết bị hết hạn sau 10 phút không hoạt động theo amendment A3; Delete xác thực lại. Snapshot tối đa 128 KiB, có version/checksum/model version và áp dụng nguyên bản; ngừng hoạt động Employee không mất lịch sử; server commit và Edge apply là hai trạng thái riêng.
 
 Không triển khai endpoint CRUD chỉ với token ingest để lách xác thực Manager. Định dạng embedding và schema snapshot sẽ được chốt sau benchmark mô hình thực, không phát minh giá trị placeholder trong đợt web.

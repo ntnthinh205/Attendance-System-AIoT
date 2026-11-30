@@ -15,6 +15,11 @@ section{background:#fcfffd;border:1px solid var(--line);border-radius:20px;overf
 .preview{position:relative;aspect-ratio:4/3;background:#17362f}
 #camera,#guide,#boxes{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #guide,#boxes{pointer-events:none}
+#preview-feedback{position:absolute;z-index:2;top:12px;left:12px;max-width:calc(100% - 24px);padding:8px 12px;border-radius:999px;background:#126653eF;color:white;font-weight:750;box-shadow:0 2px 14px #001a14a8}
+#preview-feedback[data-tone="warning"]{background:#815216ed}
+.preview.recognized{outline:3px solid #80ead0;outline-offset:-3px}
+.preview.success-pulse{animation:success-pulse .9s ease-out 1}
+@keyframes success-pulse{0%{box-shadow:inset 0 0 0 0 #80ead0cc}55%{box-shadow:inset 0 0 0 12px #80ead055}100%{box-shadow:inset 0 0 0 0 #80ead000}}
 #connection{position:absolute;inset:0;display:grid;place-items:center;padding:16px;color:white;background:#17362f;text-align:center}
 .result{padding:15px 16px 17px}
 h1{font-size:clamp(1.45rem,6vw,1.85rem);line-height:1.15;letter-spacing:-.035em;margin:0 0 6px;overflow-wrap:anywhere}
@@ -24,6 +29,7 @@ p{margin:0;color:var(--muted)}
 #device[data-tone="error"]{background:#fae8ec;color:#a63045}
 #manage{display:block;color:var(--accent);font-weight:700;margin-top:12px;padding:10px 0;min-height:44px}
 #manage:focus-visible{outline:3px solid #18785f;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.preview.success-pulse{animation:none}}
 </style>
 <main>
   <header>
@@ -31,7 +37,7 @@ p{margin:0;color:var(--muted)}
     Điểm danh
   </header>
   <section aria-label="Camera điểm danh">
-    <div class="preview">
+    <div class="preview" id="preview">
       <img id="camera" src="/stream" alt="Hình ảnh từ camera điểm danh">
       <svg id="guide" viewBox="0 0 320 240" role="img" aria-label="Khung hướng dẫn: đặt mặt ở giữa ảnh, hai mắt ngang đường nét đứt">
 <defs><mask id="guide-mask"><rect width="320" height="240" fill="white"/><rect x="66" y="14" width="188" height="212" rx="32" fill="black"/></mask></defs>
@@ -41,6 +47,7 @@ p{margin:0;color:var(--muted)}
 <ellipse cx="160" cy="117" rx="78" ry="90" fill="none" stroke="#b2eadf" stroke-width=".8" stroke-dasharray="3 4" opacity=".5"/>
 <path d="M102 91H218" fill="none" stroke="#b2eadf" stroke-width="1" stroke-dasharray="3 3" opacity=".65"/>
 </svg><svg id="boxes" viewBox="0 0 320 240" aria-hidden="true"></svg>
+      <div id="preview-feedback" hidden aria-live="polite"></div>
       <div id="connection">Đang kết nối camera…</div>
     </div>
     <div class="result" role="status">
@@ -83,6 +90,7 @@ const guidance = {
 
 let busy = false;
 let latest = null;
+let lastPulseKey = '';
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
@@ -98,6 +106,21 @@ function update(s) {
   const eligible = !stale && !paused && face?.quality?.accepted && recognition?.source === 'edge';
   const matched = eligible && recognition.status === 'matched';
   const unknown = eligible && recognition.status === 'unknown';
+
+  const preview = $('preview');
+  const feedback = $('preview-feedback');
+  preview.classList.toggle('recognized', matched);
+  feedback.hidden = !matched && !unknown;
+  feedback.dataset.tone = unknown ? 'warning' : 'success';
+  text('preview-feedback', matched ? `✓ Đã nhận diện: ${recognition.name}` :
+    unknown ? 'Khuôn mặt chưa có trong danh sách' : '');
+  const pulseKey = matched ? `${recognition.id || recognition.name}:${recognition.event_id || ''}` : '';
+  if (pulseKey && pulseKey !== lastPulseKey) {
+    preview.classList.remove('success-pulse');
+    void preview.offsetWidth;
+    preview.classList.add('success-pulse');
+  }
+  lastPulseKey = pulseKey;
 
   $('connection').hidden = !cameraOffline;
   text('connection', s.error || s.age > 2 ? 'Kiểm tra kết nối camera.' : 'Đang kết nối camera…');

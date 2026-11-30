@@ -141,12 +141,12 @@ bool persist_events() {
 }
 struct BodyPart { const uint8_t *data; size_t size; };
 bool request_parts(const char *path,const BodyPart *parts,size_t count,const char *content_type,
-                   char **response,int *size,size_t limit,std::string &error) {
+                   char **response,int *size,size_t limit,std::string &error,int timeout_ms=1500) {
     error="connection";
     if (!connected() || !EDGE_SERVER_URL[0] || !EDGE_API_TOKEN[0]) return false;
     std::string url=std::string(EDGE_SERVER_URL)+path;
     if (url.rfind("https://",0)==0 && !clock_ready()) { error="clock_unready"; return false; }
-    esp_http_client_config_t config={}; config.url=url.c_str(); config.timeout_ms=1500;
+    esp_http_client_config_t config={}; config.url=url.c_str(); config.timeout_ms=timeout_ms;
     if(EDGE_SERVER_CA_PEM[0]) config.cert_pem=EDGE_SERVER_CA_PEM;
     else config.crt_bundle_attach=esp_crt_bundle_attach;
     config.disable_auto_redirect=true;
@@ -160,7 +160,7 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     esp_err_t opened=total<=65536 ? esp_http_client_open(client,total):ESP_ERR_INVALID_SIZE;
     bool ok=opened==ESP_OK;
     bool timed_out=opened==ESP_ERR_HTTP_CONNECTING || opened==ESP_ERR_HTTP_EAGAIN;
-    int64_t deadline=esp_timer_get_time()+3000000;
+    int64_t deadline=esp_timer_get_time()+static_cast<int64_t>(timeout_ms)*1000;
     for(size_t i=0;ok && i<count;++i) {
         size_t sent=0;
         while(sent<parts[i].size) {
@@ -186,7 +186,7 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
             } else { ok=false; error="memory"; }
         } else {
             ok=false;
-            error=status==409 ? "id_conflict":status==401 || status==403 ? "auth":
+            error=status==409 ? "id_conflict":status==429 ? "rate_limited":status==401 || status==403 ? "auth":
                   status>=500 ? "server":status>=400 ? "data":"protocol";
             ESP_LOGW(TAG,"Request %s HTTP %d (%s)",path,status,error.c_str());
         }
@@ -213,8 +213,8 @@ bool request(const char *path,const char *payload,char **response,int *size,size
 bool manager_request(const char *path,const char *payload,char **response,int *size,size_t limit) {
     BodyPart part{reinterpret_cast<const uint8_t *>(payload),payload ? strlen(payload):0};
     std::string error;
-    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error)) return true;
-    if(error!="auth" && error!="data" && error!="id_conflict") return false;
+    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error,8000)) return true;
+    if(error!="auth" && error!="data" && error!="id_conflict" && error!="rate_limited") return false;
     // A definite HTTP rejection can be corrected; uncertain network failures keep the original operation.
     std::string body="{\"error\":\""+error+"\"}";
     *response=strdup(body.c_str()); *size=body.size(); return *response!=nullptr;
@@ -407,7 +407,7 @@ void worker(void *) {
     image_events.initialize(static_cast<uint8_t *>(heap_caps_malloc(detection_queue::PAYLOAD_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
     if(!image_events.ready()) ESP_LOGE(TAG,"Image queue PSRAM allocation failed; no new event can be reported saved");
     start_wifi();
-    local_manager::start(device_id,manager_request,apply_manager_gallery);
+    local_manager::start(device_id,EDGE_SERVER_URL,manager_request,apply_manager_gallery);
     if (xTaskCreatePinnedToCore(network_worker,"edge_sync",12288,nullptr,2,nullptr,0)!=pdPASS)
         ESP_LOGE(TAG,"Unable to start sync task; recognition remains local");
     Presence presence;

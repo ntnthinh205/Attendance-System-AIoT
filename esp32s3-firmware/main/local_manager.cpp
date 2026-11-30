@@ -1,11 +1,9 @@
 #include "local_manager.h"
-#include "camera_stream.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include "cJSON.h"
 #include "esp_http_server.h"
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
@@ -18,10 +16,12 @@ extern const uint8_t page_end[] asm("_binary_local_manager_html_end");
 
 namespace local_manager {
 namespace {
+constexpr int64_t AUTH_CHALLENGE_US=120000000;
+constexpr int64_t MANAGER_IDLE_US=600000000;
 enum class Mode { attendance, authenticating, manager, enrolling, reauthenticating };
 SemaphoreHandle_t mutex;
 Mode current=Mode::attendance;
-std::string device, browser_key, session_token, nonce, delete_proof, target_id;
+std::string device, server_url, browser_key, session_token, nonce, delete_proof, target_id;
 uint32_t target_version=0;
 int64_t last_action=0, capture_after=0, attendance_after=0, proof_until=0;
 bool face_ready=false, operation_busy=false;
@@ -51,6 +51,18 @@ const char *mode_name() {
 void clear_capture() {
     face_ready=false; captured_face=hybrid_core::Result(); memset(enrollment,0,sizeof(enrollment));
 }
+void secure_zero(void *value,size_t size) {
+    volatile unsigned char *bytes=static_cast<volatile unsigned char *>(value);
+    while(size--) *bytes++=0;
+}
+void wipe_password(cJSON *object) {
+    if(!cJSON_IsObject(object)) return;
+    for(cJSON *item=object->child;item;item=item->next) {
+        if(item->string && !strcmp(item->string,"password") && cJSON_IsString(item) && item->valuestring)
+            secure_zero(item->valuestring,strlen(item->valuestring));
+        else if(cJSON_IsObject(item)) wipe_password(item);
+    }
+}
 void close_mode(int64_t now,const char *reason) {
     current=Mode::attendance; attendance_after=now; capture_after=now;
     session_token.clear(); nonce.clear(); delete_proof.clear(); target_id.clear(); target_version=0;
@@ -59,7 +71,7 @@ void close_mode(int64_t now,const char *reason) {
 }
 void expire(int64_t now) {
     if(current==Mode::attendance) return;
-    const int64_t limit=current==Mode::authenticating ? 30000000:180000000;
+    const int64_t limit=current==Mode::authenticating ? AUTH_CHALLENGE_US:MANAGER_IDLE_US;
     if(now-last_action>=limit) close_mode(now,"Phiên đã hết hạn. Hãy xác thực lại và kiểm tra danh sách nếu có thay đổi đang gửi.");
 }
 bool token_equal(const std::string &expected,const std::string &actual) {
@@ -106,6 +118,57 @@ bool valid_host(httpd_req_t *request) {
     // Literal device address prevents a hostile DNS name rebinding to the local control port.
     return std::string(host)==address || std::string(host)==std::string(address)+":80";
 }
+bool local_viewer_origin(httpd_req_t *request,std::string &origin) {
+    size_t length=httpd_req_get_hdr_value_len(request,"Referer");
+    if(!length || length>=192) return false;
+    char value[192];
+    if(httpd_req_get_hdr_value_str(request,"Referer",value,sizeof(value))!=ESP_OK) return false;
+    std::string referer=value;
+    if(referer.rfind("http://",0)!=0) return false;
+    size_t path=referer.find('/',7);
+    if(path!=std::string::npos && referer.substr(path)!="/") return false;
+    std::string authority=referer.substr(7,path==std::string::npos ? path:path-7);
+    if(authority.empty() || authority.find('@')!=std::string::npos) return false;
+    size_t colon=authority.rfind(':');
+    std::string hostname=colon==std::string::npos ? authority:authority.substr(0,colon);
+    if(colon!=std::string::npos) {
+        const std::string port=authority.substr(colon+1);
+        if(port.empty()) return false;
+        unsigned value=0;
+        for(char c:port) {
+            if(c<'0' || c>'9') return false;
+            value=value*10+unsigned(c-'0');
+            if(value>65535) return false;
+        }
+        if(!value) return false;
+    }
+    bool local=hostname=="localhost";
+    unsigned octets[4]={}; size_t start=0; unsigned index=0;
+    if(!local) {
+        while(start<=hostname.size() && index<4) {
+            size_t end=hostname.find('.',start);
+            if(end==std::string::npos) end=hostname.size();
+            if(end==start || end-start>3) return false;
+            unsigned number=0;
+            for(size_t i=start;i<end;++i) {
+                char c=hostname[i];
+                if(c<'0' || c>'9') return false;
+                number=number*10+unsigned(c-'0');
+            }
+            if(number>255) return false;
+            octets[index++]=number;
+            if(end==hostname.size()) { start=end+1; break; }
+            start=end+1;
+        }
+        if(index!=4 || start<=hostname.size()) return false;
+        local=octets[0]==127 || octets[0]==10 ||
+              (octets[0]==192 && octets[1]==168) ||
+              (octets[0]==172 && octets[1]>=16 && octets[1]<=31);
+    }
+    if(!local) return false;
+    origin="http://"+authority;
+    return true;
+}
 esp_err_t respond(httpd_req_t *request,cJSON *body,const char *status="200 OK") {
     httpd_resp_set_status(request,status);
     httpd_resp_set_type(request,"application/json");
@@ -123,6 +186,11 @@ cJSON *state() {
     auto *body=cJSON_CreateObject();
     if(!body) return nullptr;
     cJSON_AddStringToObject(body,"mode",mode_name());
+    if(current==Mode::authenticating || current==Mode::reauthenticating) {
+        cJSON_AddStringToObject(body,"device_id",device.c_str());
+        cJSON_AddStringToObject(body,"password_challenge",nonce.c_str());
+        cJSON_AddStringToObject(body,"password_auth_url",server_url.c_str());
+    }
     cJSON_AddStringToObject(body,"message",message.c_str());
     cJSON_AddBoolToObject(body,"face_ready",face_ready);
     cJSON_AddBoolToObject(body,"busy",operation_busy);
@@ -132,14 +200,16 @@ cJSON *state() {
     cJSON_AddBoolToObject(body,"cache_applied",cache_applied);
     cJSON_AddBoolToObject(body,"delete_ready",!delete_proof.empty() && esp_timer_get_time()<proof_until);
     cJSON_AddNumberToObject(body,"idle_seconds_left",current==Mode::attendance ? 0:
-        std::max<int64_t>(0,((current==Mode::authenticating ? 30000000:180000000)-(esp_timer_get_time()-last_action))/1000000));
+        std::max<int64_t>(0,((current==Mode::authenticating ? AUTH_CHALLENGE_US:MANAGER_IDLE_US)-
+                              (esp_timer_get_time()-last_action))/1000000));
     return body;
 }
 cJSON *call(const char *path,cJSON *body) {
     char *payload=body ? cJSON_PrintUnformatted(body):nullptr;
     char *response=nullptr; int length=0;
     bool ok=payload && remote(path,payload,&response,&length,16384);
-    free(payload); cJSON_Delete(body);
+    if(payload) secure_zero(payload,strlen(payload));
+    free(payload); wipe_password(body); cJSON_Delete(body);
     cJSON *parsed=ok ? cJSON_ParseWithLength(response,length):nullptr; free(response);
     return parsed;
 }
@@ -162,7 +232,17 @@ esp_err_t root(httpd_req_t *request) {
     httpd_resp_set_hdr(request,"Set-Cookie",cookie.c_str());
     httpd_resp_set_hdr(request,"Cache-Control","no-store");
     httpd_resp_set_hdr(request,"X-Frame-Options","DENY");
-    httpd_resp_set_hdr(request,"Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    std::string policy="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:";
+    if(server_url.rfind("https://",0)==0) {
+        size_t end=server_url.find('/',8);
+        const size_t connect=policy.find("connect-src ");
+        if(connect!=std::string::npos)
+            policy.insert(connect+strlen("connect-src "),server_url.substr(0,end)+" ");
+    }
+    std::string viewer_origin;
+    if(local_viewer_origin(request,viewer_origin)) policy+=" "+viewer_origin;
+    policy+="; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    httpd_resp_set_hdr(request,"Content-Security-Policy",policy.c_str());
     return httpd_resp_send(request,reinterpret_cast<const char *>(page_start),page_end-page_start);
 }
 esp_err_t status(httpd_req_t *request) {
@@ -170,33 +250,6 @@ esp_err_t status(httpd_req_t *request) {
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
     if(!cookie_matches(request)) { xSemaphoreGive(mutex); return error(request,"Open this device's local page first","403 Forbidden"); }
     auto *body=state(); xSemaphoreGive(mutex); return respond(request,body);
-}
-esp_err_t preview(httpd_req_t *request) {
-    char control[8];
-    if (!valid_host(request) ||
-        httpd_req_get_hdr_value_str(request,"X-Local-Control",control,sizeof(control))!=ESP_OK ||
-        strcmp(control,"1"))
-        return error(request,"Chỉ xem được camera trên trang điều khiển.","403 Forbidden");
-    xSemaphoreTake(mutex,portMAX_DELAY);
-    expire(esp_timer_get_time());
-    const bool allowed=cookie_matches(request) &&
-        (current==Mode::authenticating || current==Mode::reauthenticating) && !nonce.empty();
-    const int64_t after=capture_after;
-    xSemaphoreGive(mutex);
-    if (!allowed) return error(request,"Camera chỉ mở trong lúc xác thực.","403 Forbidden");
-
-    auto *jpeg=static_cast<uint8_t *>(heap_caps_malloc(CAMERA_PREVIEW_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
-    if (!jpeg) return error(request,"Chưa nhận được hình camera.","503 Service Unavailable");
-    const size_t size=camera_preview_copy(jpeg,after);
-    if (!size) {
-        free(jpeg);
-        return error(request,"Đang chờ hình camera.","503 Service Unavailable");
-    }
-    httpd_resp_set_type(request,"image/jpeg");
-    httpd_resp_set_hdr(request,"Cache-Control","no-store");
-    const esp_err_t result=httpd_resp_send(request,reinterpret_cast<const char *>(jpeg),size);
-    free(jpeg);
-    return result;
 }
 esp_err_t command(httpd_req_t *request) {
     if(!valid_host(request) || !same_origin(request)) return error(request,"Local same-origin request required","403 Forbidden");
@@ -212,24 +265,34 @@ esp_err_t command(httpd_req_t *request) {
     const char *raw=field(input,"action"); std::string action=raw ? raw:"";
     xSemaphoreTake(mutex,portMAX_DELAY); int64_t now=esp_timer_get_time(); expire(now);
     if(!cookie_matches(request) || operation_busy) {
-        xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Local session unavailable","403 Forbidden");
+        xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Local session unavailable","403 Forbidden");
     }
     bool active=!session_token.empty() && current!=Mode::attendance && current!=Mode::authenticating;
-    if(action!="start" && action!="verify" && action!="exit" && !active) {
-        xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Authenticate a Manager face first","401 Unauthorized");
+    if(action!="start" && action!="verify" && action!="password_redeem" && action!="cancel_auth" && action!="exit" && !active) {
+        xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Authenticate a Manager first","401 Unauthorized");
     }
     if(action=="enroll") {
         current=Mode::enrolling; clear_capture(); capture_after=now; last_action=now;
         message="";
-        auto *body=state(); xSemaphoreGive(mutex); cJSON_Delete(input); return respond(request,body);
+        auto *body=state(); xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return respond(request,body);
     }
     if(action=="cancel") {
         current=Mode::manager; clear_capture(); last_action=now; nonce.clear(); delete_proof.clear();
         message="";
-        auto *body=state(); xSemaphoreGive(mutex); cJSON_Delete(input); return respond(request,body);
+        auto *body=state(); xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return respond(request,body);
     }
     if(action=="start" && current!=Mode::attendance) {
-        xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Exit the current mode before authenticating again");
+        xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Exit the current mode before authenticating again");
+    }
+    if(action=="cancel_auth") {
+        if(current==Mode::authenticating) close_mode(now,"Đăng nhập đã hủy. Điểm danh được tiếp tục.");
+        else if(current==Mode::reauthenticating) {
+            current=Mode::manager; target_id.clear(); target_version=0; nonce.clear(); delete_proof.clear();
+            clear_capture(); last_action=now; message="Đã hủy xác thực lại.";
+        } else {
+            xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"No authentication is pending");
+        }
+        auto *body=state(); xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return respond(request,body);
     }
     cJSON *payload=nullptr; const char *path=nullptr;
     bool applying=action=="apply";
@@ -241,7 +304,7 @@ esp_err_t command(httpd_req_t *request) {
             if(!id || !cJSON_IsNumber(version) || version->valuedouble<1 || version->valuedouble>4294967295. ||
                version->valuedouble!=static_cast<uint32_t>(version->valuedouble) ||
                !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(input,"confirmed"))) {
-                xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Confirm an exact employee version before deletion");
+                xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Confirm an exact employee version before deletion");
             }
             target_id=id; target_version=static_cast<uint32_t>(version->valuedouble);
         }
@@ -257,7 +320,7 @@ esp_err_t command(httpd_req_t *request) {
         path="/v2/manager/challenge";
     } else if(action=="verify") {
         if((current!=Mode::authenticating && current!=Mode::reauthenticating) || !face_ready || nonce.empty()) {
-            xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Wait for a fresh Manager face before verifying");
+            xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Wait for a fresh Manager face before verifying");
         }
         payload=current==Mode::authenticating ? cJSON_CreateObject():credentials();
         if(current==Mode::authenticating) cJSON_AddStringToObject(payload,"device_id",device.c_str());
@@ -267,17 +330,28 @@ esp_err_t command(httpd_req_t *request) {
         cJSON_AddNumberToObject(payload,"template_version",captured_face.template_version);
         cJSON_AddStringToObject(payload,"gallery_revision",captured_face.revision.c_str());
         path="/v2/manager/authenticate";
+    } else if(action=="password_redeem") {
+        const char *grant=field(input,"grant");
+        if((current!=Mode::authenticating && current!=Mode::reauthenticating) || nonce.empty() ||
+           !grant || strlen(grant)<32 || strlen(grant)>128) {
+            xSemaphoreGive(mutex); cJSON_Delete(input);
+            return error(request,"Password authorization expired; try again","401 Unauthorized");
+        }
+        payload=current==Mode::authenticating ? cJSON_CreateObject():credentials();
+        if(current==Mode::authenticating) cJSON_AddStringToObject(payload,"device_id",device.c_str());
+        cJSON_AddStringToObject(payload,"grant",grant);
+        path="/v2/manager/password-redeem";
     } else if(action=="list") { payload=credentials(); path="/v2/manager/employees";
     } else if(action=="exit") {
         if(active) { payload=credentials(); path="/v2/manager/logout"; }
         close_mode(now,"Đã trở lại chế độ điểm danh.");
     } else if(action=="change" || action=="remove") {
-        if(pending_change) { xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Retry the pending operation before submitting another change"); }
+        if(pending_change) { xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Retry the pending operation before submitting another change"); }
         if(action=="change" && (current!=Mode::enrolling || !face_ready)) {
-            xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Capture a fresh employee face first");
+            xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Capture a fresh employee face first");
         }
         if(action=="remove" && (delete_proof.empty() || now>=proof_until)) {
-            xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Confirm deletion and reauthenticate a Manager face first");
+            xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Confirm deletion and reauthenticate a Manager first");
         }
         payload=credentials(); last_operation=random_key();
         cJSON_AddStringToObject(payload,"operation_id",last_operation.c_str());
@@ -302,13 +376,13 @@ esp_err_t command(httpd_req_t *request) {
         }
         pending_change=cJSON_Duplicate(payload,true); path="/v2/manager/change";
     } else if(action=="retry") {
-        if(!pending_change) { xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"No pending operation to retry"); }
+        if(!pending_change) { xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"No pending operation to retry"); }
         payload=cJSON_Duplicate(pending_change,true); path="/v2/manager/change";
     } else if(!applying) {
-        xSemaphoreGive(mutex); cJSON_Delete(input); return error(request,"Unknown local command","400 Bad Request");
+        xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Unknown local command","400 Bad Request");
     }
     operation_busy=true;
-    xSemaphoreGive(mutex); cJSON_Delete(input);
+    xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input);
     cJSON *reply=path ? call(path,payload):nullptr;
     const char *rejected=field(reply,"error");
     const char *revision=field(reply,"gallery_revision");
@@ -347,12 +421,15 @@ esp_err_t command(httpd_req_t *request) {
         if(path && !strcmp(path,"/v2/manager/change")) {
             cJSON_Delete(pending_change); pending_change=nullptr;
         }
-        message=!strcmp(rejected,"auth") ? "Hãy xác thực lại khuôn mặt quản lý." :
+        if(action=="password_redeem" && !strcmp(rejected,"rate_limited")) {
+            close_mode(now,"Quá nhiều lần đăng nhập sai. Chờ 5 phút rồi thử lại.");
+        } else message=action=="password_redeem" && !strcmp(rejected,"auth") ? "Ủy quyền mật khẩu đã hết hạn. Hãy thử lại." :
+                  !strcmp(rejected,"auth") ? "Hãy xác thực lại tài khoản Quản lý." :
                   !strcmp(rejected,"id_conflict") ? "Dữ liệu bị trùng hoặc đã thay đổi. Hãy tải lại danh sách và kiểm tra." :
                   "Máy chủ từ chối yêu cầu. Hãy kiểm tra thông tin đã nhập.";
     } else if(!reply) {
         message="Máy chủ chưa phản hồi. Hãy thử lại.";
-    } else if(action=="verify") {
+    } else if(action=="verify" || action=="password_redeem") {
         const char *token=field(reply,"session_token"), *proof=field(reply,"delete_proof");
         if(token) session_token=token;
         if(proof) {
@@ -377,19 +454,17 @@ esp_err_t command(httpd_req_t *request) {
 }
 }
 
-void start(const std::string &device_id,Request request,ApplyGallery apply) {
+void start(const std::string &device_id,const std::string &api_url,Request request,ApplyGallery apply) {
     mutex=xSemaphoreCreateMutex(); if(!mutex) return;
-    device=device_id; remote=request; apply_gallery=apply;
-    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=4;
+    device=device_id; server_url=api_url; remote=request; apply_gallery=apply;
+    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=3;
     config.recv_wait_timeout=3; config.send_wait_timeout=3; config.lru_purge_enable=true;
     httpd_handle_t server=nullptr;
     if(httpd_start(&server,&config)!=ESP_OK) { ESP_LOGE("local_manager","Local control unavailable"); return; }
     httpd_uri_t index={}; index.uri="/"; index.method=HTTP_GET; index.handler=root;
     httpd_uri_t info={}; info.uri="/status"; info.method=HTTP_GET; info.handler=status;
     httpd_uri_t actions={}; actions.uri="/manager"; actions.method=HTTP_POST; actions.handler=command;
-    httpd_uri_t camera={}; camera.uri="/preview.jpg"; camera.method=HTTP_GET; camera.handler=preview;
     httpd_register_uri_handler(server,&index); httpd_register_uri_handler(server,&info); httpd_register_uri_handler(server,&actions);
-    httpd_register_uri_handler(server,&camera);
 }
 FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_core::Result &result,int64_t now) {
     if(!mutex) return;
@@ -408,5 +483,11 @@ void tick(int64_t now) { if(mutex) { xSemaphoreTake(mutex,portMAX_DELAY); expire
 const char *mode() {
     if(!mutex) return "unavailable";
     xSemaphoreTake(mutex,portMAX_DELAY); const char *value=mode_name(); xSemaphoreGive(mutex); return value;
+}
+uint64_t face_check_interval_us() {
+    if(!mutex || xSemaphoreTake(mutex,0)!=pdTRUE) return 1000000;
+    const bool authenticating=current==Mode::authenticating || current==Mode::reauthenticating;
+    xSemaphoreGive(mutex);
+    return authenticating ? 500000 : 1000000;
 }
 }

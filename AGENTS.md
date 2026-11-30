@@ -1,10 +1,6 @@
 # Project rules
 
-## Communication
 
-When the user writes in Vietnamese or unclear English, respond only with a polished
-English version of the request, preserving its meaning. Do not act until the user
-submits it again. Ask briefly if the meaning is materially ambiguous.
 
 ## Requirements authority
 

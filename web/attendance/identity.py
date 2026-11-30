@@ -88,3 +88,28 @@ def bootstrap_manager(employee_id, username, *, password=None):
     employee.version += 1
     employee.save(update_fields=['user', 'role', 'version'])
     return employee
+
+
+@transaction.atomic
+def bootstrap_local_admin(password):
+    """Provision the one break-glass local Manager account before face enrollment."""
+    lock_roster()
+    username, employee_id, name = 'admin', 'initial-manager', 'Administrator'
+    User = get_user_model()
+    if User.objects.filter(username=username).exists():
+        raise ValueError('The admin username already exists; refusing to replace the account')
+    if Employee.objects.filter(employee_id=employee_id).exists():
+        raise ValueError('The initial-manager employee ID already exists; refusing to replace it')
+    if Employee.objects.filter(is_active=True, recognition_enabled=False).exists():
+        raise ValueError('An un-enrolled Manager account already exists')
+    if not isinstance(password, str) or not password:
+        raise ValueError('Password is required')
+    user = User(username=username, is_active=True, is_staff=False, is_superuser=False)
+    validate_password(password, user=user)
+    user.set_password(password)
+    user.save()
+    now = timezone.now()
+    employee = Employee.objects.create(employee_id=employee_id, name=name, role=Employee.Role.MANAGER,
+                                       user=user, recognition_enabled=False)
+    EmployeeActivity.objects.create(employee=employee, valid_from=now)
+    return employee

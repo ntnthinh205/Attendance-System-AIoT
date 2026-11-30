@@ -3,7 +3,7 @@
 ESP32-S3 nhận diện khuôn mặt tại thiết bị và gửi kết quả đến API. PostgreSQL
 lưu dữ liệu nhân viên và điểm danh. Nhân viên tra cứu và gửi đề nghị hiệu chỉnh
 trên website. Quản lý duyệt đề nghị và xuất CSV trên web, đồng thời quản lý nhân
-viên tại thiết bị sau khi xác thực khuôn mặt.
+viên tại thiết bị sau khi xác thực bằng khuôn mặt hoặc tài khoản Quản lý.
 
 ## Khởi động sau khi đã cài đặt
 

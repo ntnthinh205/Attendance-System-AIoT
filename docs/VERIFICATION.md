@@ -207,7 +207,7 @@ read clock/heap/queue/TLS status without resetting potentially pending records.
 4. Verify real clock synchronization, camera quality/matching, trusted Edge HTTPS,
    commit ACK and genuine JPEG/attendance display through authorized web login.
    Current old events and server health do not prove this path.
-5. Exercise actual local Manager face login/enrollment/delete, 180-second idle
+5. Exercise actual local Manager face login/enrollment/delete, 10-minute idle
    expiry, mode-boundary frames, offline failure, cache-application retry, queue
    recovery and hardware timing. Verify real image-deadline scheduling as well as
    the deterministic deletion functions already tested.

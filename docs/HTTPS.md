@@ -87,6 +87,9 @@ Sau khi thêm `ca.crt` vào danh sách tin cậy của trình duyệt hoặc h�
 hành, mở trang đăng nhập. Khi sai tên máy, chứng chỉ hết hạn hoặc CA
 chưa được tin cậy, trình duyệt phải từ chối kết nối. Nghiệm thu WAN cần
 kiểm tra đường truyền qua các mạng theo SRS.
+Đăng nhập tài khoản Quản lý tại giao diện thiết bị cũng gửi mật khẩu trực
+tiếp từ trình duyệt đến Device API qua HTTPS; trình duyệt phải tin cậy CA
+được cấu hình. Mật khẩu không đi qua endpoint HTTP cục bộ của ESP32.
 [Trang đăng nhập](https://127.0.0.1:8000/login/)
 
 <a id="loi-dong-bo-https"></a>
