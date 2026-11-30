@@ -13,27 +13,26 @@ from the demo. Existing web routes, auth, database schema and templates are pres
 
 ## PostgreSQL và dữ liệu ESP32
 
-Đã có luồng thử nghiệm **ESP32 → FastAPI → PostgreSQL → Django web**.
-Xem [hướng dẫn chạy tại root](../docs/SETUP.md).
-`manage.py` mặc định dùng `config.settings` với PostgreSQL và Django auth thật;
-các trang manager hiển thị sự kiện đã commit và tổng hợp giờ đầu/cuối theo ngày.
-Đây chưa phải toàn bộ backend trong các đặc tả: chưa có workflow hiệu chỉnh/audit,
-vòng đời Employee hoặc ingest ảnh. Đã bổ sung Unknown history, trạng thái quan sát và CSV cho luồng thật. `faces.json` vẫn là nguồn gallery tạm thời; viewer không còn cho ghi đăng ký thiếu xác thực.
-Phần preview và checklist thiết kế bên dưới giữ độc lập với luồng dữ liệu thật.
+ESP32-S3 gửi lượt nhận diện và ảnh đến FastAPI. PostgreSQL lưu sự kiện,
+giờ điểm danh, dữ liệu nhân viên và thư viện khuôn mặt chính thức. Django
+dùng `config.settings` và tài khoản đã liên kết để hiển thị dữ liệu thật.
+Nhân viên xem điểm danh và gửi đề nghị hiệu chỉnh. Quản lý xem lịch sử
+nhận diện và ảnh, xử lý hiệu chỉnh có nhật ký và xuất CSV.
 
-Website hỗ trợ hệ thống điểm danh AIoT cho công ty 10–50 nhân viên, dựa trên [Report.pdf](Report.pdf), SRS v1.3 ngày 27/11/2026.
-
-**Trạng thái:** đã có frontend Django Templates, preview dữ liệu mẫu và luồng thử nghiệm sự kiện ESP32/PostgreSQL ở trên. Chưa triển khai đầy đủ backend trong các đặc tả hoặc kiểm thử nghiệm thu hệ thống; các checklist nghiệp vụ vẫn giữ chưa hoàn thành.
+Thêm, sửa và ngừng hoạt động nhân viên thực hiện trong chế độ Quản lý
+trên bo. Cơ sở dữ liệu mới có thể dùng `faces.json` để nhập mẫu lần đầu.
+[Khởi động hệ thống](../README.md) · [Cài đặt lần đầu](../docs/SETUP.md) ·
+[Trạng thái kiểm thử và nghiệm thu](../docs/VERIFICATION.md)
 
 ## Chạy frontend xem thử
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python manage.py runserver 127.0.0.1:8000 --settings=config.preview_settings
+.venv/bin/python web/manage.py runserver 127.0.0.1:8001 --settings=config.preview_settings
 ```
 
-Mở http://127.0.0.1:8000 và dùng tài khoản mẫu manager hoặc employee, mật khẩu demo-attendance. Bản xem thử không cần database; đây không phải cấu hình production. Xem [hướng dẫn frontend](docs/FRONTEND_IMPLEMENTATION.md) để kiểm tra và nối backend.
+Chạy lệnh từ thư mục gốc sau khi cài các gói Python. Bản xem thử dùng
+tài khoản `manager` hoặc `employee` với mật khẩu mẫu `demo-attendance`
+và chạy độc lập với PostgreSQL. [Đăng nhập bản xem thử](http://127.0.0.1:8001/login/)
 
 ## Đọc tài liệu
 
@@ -60,6 +59,10 @@ Mở http://127.0.0.1:8000 và dùng tài khoản mẫu manager hoặc employee,
 
 ## Quyết định đã chốt
 
-Django 5.2 LTS + Django Templates + PostgreSQL; giao diện tiếng Việt; một công ty, một Edge, hai vai trò Employee/Manager. Website và API cùng origin. Không dùng MongoDB, SPA, Redis, Celery hoặc microservices trong đợt này.
+Django 5.2 LTS, Django Templates và PostgreSQL phục vụ giao diện tiếng Việt
+cho một công ty, một thiết bị và hai vai trò Nhân viên, Quản lý. Website Django
+dùng cổng 8000 theo mặc định. API dành cho ESP32-S3 chạy riêng trên cổng 8766
+và dùng chung PostgreSQL với website.
 
-Frontend ở đây là HTML/CSS/JavaScript do Django phục vụ, không phải một dịch vụ React riêng. Nhận diện chính chạy trên ESP32-S3. CRUD Employee/Face Data và Manager Mode thuộc giao diện local, hoãn sang đợt tích hợp Edge.
+Frontend dùng HTML, CSS và JavaScript do Django phục vụ. ESP32-S3 thực
+hiện nhận diện và phục vụ giao diện Quản lý tại chỗ.

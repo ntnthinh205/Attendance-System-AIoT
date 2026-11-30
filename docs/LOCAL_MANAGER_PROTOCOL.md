@@ -77,4 +77,12 @@ The LAN screen shows one task at a time on small displays. The browser-local
 confirms a server commit. The UI uses this action-scoped signal to close an edit
 or delete screen. `committed_revision` and `cache_applied` still describe snapshot
 state. Browser polling and the server API contracts are unchanged. The USB
-camera screen remains read-only and links to the device's LAN control page.
+camera screen links to the device's LAN control page in the same tab.
+After a successful exit, the control page returns to the originating USB
+viewer when opened from its link. A directly opened firmware page returns
+to its idle screen.
+
+The optional [USB Manager demo](SETUP.md#thu-che-do-quan-ly) runs on loopback
+and simulates the browser workflow using camera telemetry and tab-local sample
+data. Its simulated requests stay in the browser and carry no Device API
+credentials.

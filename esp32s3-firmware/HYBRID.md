@@ -1,5 +1,9 @@
 # Edge recognition and server synchronization — S3 development target
 
+Tài liệu này ghi lại giao thức V2 của giai đoạn phát triển. Cách cài đặt,
+đồng bộ và vận hành Quản lý hiện tại nằm trong [SETUP.md](../docs/SETUP.md)
+và [giao thức Quản lý](../docs/LOCAL_MANAGER_PROTOCOL.md).
+
 The historical filenames contain `hybrid`, but recognition no longer switches to
 server/laptop inference. SRS C02 requires detection, embedding and identity matching
 on the Edge, online and offline. See [the SRS review](../web/docs/SRS_REVIEW.md)

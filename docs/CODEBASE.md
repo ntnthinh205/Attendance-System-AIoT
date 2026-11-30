@@ -14,7 +14,7 @@ ESP32-S3 is the SRS v1.3 board. Physical acceptance measurements are pending.
 | Device API | Server computer | Validate uploads, canonical gallery, Manager authority and identity transactions | HTTPS 8766; PostgreSQL |
 | Attendance website | Server computer | Employee self-service, Manager history/corrections/audit/CSV | HTTPS 8000; same PostgreSQL |
 | Image deadline worker | Server computer | Delete expired private images while retaining metadata | Same PostgreSQL and private image directory |
-| USB viewer | Computer connected to board | Read-only camera, quality, match and synchronization status | USB; loopback HTTP 8765 |
+| USB viewer | Computer connected to board | Read-only camera and status. Optional Manager demo uses sample data | USB; loopback HTTP 8765 by default, loopback required for the demo |
 | PostgreSQL | Docker on server computer in supplied setup | Canonical identities/templates, detections, attendance, accounts, corrections and audit | Host loopback 55432 to container 5432 |
 
 The laptop may host all computer-side components. The USB viewer is optional for
@@ -57,7 +57,7 @@ flowchart LR
 | `host/gallery/database.py` | Legacy file validation/import helpers; never a recognition server fallback |
 | `host/media.py` | Bounded JPEG validation, safe private paths and durable writes |
 | `host/tls.py`, `host/web.py`, `host/dev_tls.py` | Shared HTTPS settings, Django ASGI launch and development certificates |
-| `host/viewer/app.py`, `index.html` | USB receiver and read-only diagnostic page; no face-vector exposure |
+| `host/viewer/app.py`, `index.html`, `manager-demo.js` | USB diagnostics and optional browser-only Manager simulation |
 | `esp32s3-firmware/main/app_main.c`, `camera_stream.c` | Firmware startup, camera and USB transport |
 | `esp32s3-firmware/main/face_embedding.cpp`, `face_quality.h` | On-device single-face quality gate and MBF embedding |
 | `esp32s3-firmware/main/hybrid_match.h` | Canonical gallery contract, matching and continuous-presence state |
@@ -123,7 +123,16 @@ Manager reauthentication bound to the exact target/version. A session expires
 locally and on the server after 180 seconds idle; status polling does not renew it.
 Offline CRUD cannot claim success. A database commit and an applied device cache
 are distinct states, with separate retry feedback. Deactivation preserves history.
-There is no employee/face CRUD in the attendance website or USB viewer.
+Operational employee and face-data changes go through the authenticated firmware
+interface and Device API. The USB viewer opens the firmware page in the same tab.
+An explicit exit returns to the viewer when the session started there.
+
+With `--test-manager`, the viewer serves a copy of the firmware page with
+browser-local sample employees. It reads the camera and fresh face count over
+USB, simulates opening a Manager session when one face is present, and discards
+sample changes on reload. Firmware, PostgreSQL, and the Device API continue
+their regular operation.
+[Manager test setup](SETUP.md#thu-che-do-quan-ly)
 
 ## Data locations
 

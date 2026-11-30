@@ -3,6 +3,8 @@
 Thực hiện các bước theo thứ tự tại thư mục gốc có `run-local.sh`. Sau khi
 cài xong, dùng [README](../README.md) cho mỗi lần khởi động. Nếu chỉ muốn
 xem website bằng dữ liệu mẫu, mở [phần chạy bản xem thử](#ban-xem-thu).
+Nếu đã có ESP32-S3 chạy được và chỉ muốn thử thao tác Quản lý, có thể đi
+thẳng đến [chế độ thử qua USB](#thu-che-do-quan-ly).
 Bạn có thể chuẩn bị máy chủ và biên dịch firmware trước khi kết nối ESP32-S3.
 
 ## 1. Chuẩn bị môi trường
@@ -143,8 +145,10 @@ Nếu cần tạo tài khoản mới, dùng lệnh sau. Lệnh sẽ hỏi mật 
 ./run-local.sh manage bootstrap_manager --employee-id CHOSEN_EMPLOYEE_ID --username boss --create-user
 ```
 
-Thay mã mẫu bằng mã nhân viên đã có trong thư viện. Lệnh thiết lập một
-Quản lý đầu tiên. Tài khoản mới và liên kết Quản lý được lưu trong cùng
+Thay mã mẫu bằng mã nhân viên đã nhập ở bước trên. `boss` là tên đăng nhập
+ví dụ do bạn chọn. Nếu thấy `Employee matching query does not exist`, kiểm
+tra việc nhập thư viện, mã nhân viên và cơ sở dữ liệu đang kết nối. Tài
+khoản mới và liên kết Quản lý được lưu trong cùng
 một giao dịch. Website cấp quyền dựa trên vai trò của nhân viên đang
 hoạt động đã liên kết với tài khoản.
 
@@ -202,15 +206,16 @@ nạp bộ firmware của dự án.
 ./run-local.sh firmware -p /dev/ttyACM0 flash
 ```
 
-Với **thiết bị đang dùng bảng phân vùng tương thích của dự án**, nạp riêng
-ứng dụng.
+Với **thiết bị đang dùng bảng phân vùng tương thích của dự án**, kiểm tra
+hàng đợi đã về 0 trước khi nạp riêng ứng dụng. ESP32-S3 khởi động lại khi
+nạp, nên các lượt JPEG và dữ liệu đang chờ trong PSRAM sẽ mất nếu còn tồn.
+Đóng trình xem để giải phóng cổng USB sau khi đã kiểm tra hàng đợi.
 
 ```bash
 ./run-local.sh firmware -p /dev/ttyACM0 app-flash
 ```
 
-Kiểm tra bảng phân vùng tương thích trước khi dùng `app-flash`. Giữ nguyên
-bảng phân vùng, NVS và dữ liệu đang chờ gửi. Thiết bị dùng firmware cũ cần
+Lệnh `app-flash` giữ bảng phân vùng và NVS. Thiết bị dùng firmware cũ cần
 ứng dụng tương thích với giao thức V3. Bản ghi NVS cũ được gửi qua API
 cũ, giữ nguyên nội dung và thời điểm nếu đã có. Các phép đo nghiệm thu
 phần cứng thực hiện trên ESP32-S3 thật.
@@ -223,8 +228,7 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 
 1. Kiểm tra API trả HTTP 200 ở `/health` và đăng nhập được bằng tài khoản
    Quản lý đã thiết lập.
-2. Khi thiết bị đã kết nối USB, mở trình xem. Số khung hình tăng và hình
-   ảnh cập nhật cho thấy USB đang nhận hình.
+2. Khi thiết bị đã kết nối USB, mở trình xem và kiểm tra hình ảnh đang cập nhật.
 3. Đứng trước camera với khuôn mặt đã đăng ký. ESP32-S3 nhận diện tại chỗ.
    Nếu trình xem báo chưa có giờ chính xác (`clock_unready`), đợi thiết bị
    đồng bộ giờ trước khi lưu lượt điểm danh mới.
@@ -238,18 +242,20 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 6. Kiểm tra giờ vào và giờ ra ước tính theo ngày chụp. Lượt không xác định
    và bản ghi cũ chưa có giờ chụp chỉ xuất hiện trong lịch sử nhận diện.
 
-Để quản lý nhân viên, chọn **Mở điều khiển tại chỗ** từ trình xem camera.
-Trang thiết bị mở trong cùng thẻ trình duyệt. Chọn **Mở chế độ quản lý**
-để xem hình trực tiếp và xác thực khuôn mặt trên cùng trang. Thêm hoặc
-sửa nhân viên cần chụp khuôn mặt mới.
+Để quản lý nhân viên, chọn **Mở điều khiển tại chỗ** từ trình xem camera
+khi ESP32-S3 đã có IP Wi-Fi. Trang thiết bị mở trong cùng thẻ trình duyệt.
+Chọn **Mở chế độ quản lý**, canh mặt theo hình trực tiếp và bấm **Xác thực
+khuôn mặt** khi nút sáng. Thiết bị cần nhận diện đúng người có vai trò
+Quản lý. Thêm hoặc sửa nhân viên cần chụp khuôn mặt mới.
 Ngừng hoạt động cần xác nhận và xác thực lại cho đúng nhân viên và phiên
 bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,
 dùng nút **Đồng bộ lại thiết bị**.
 
 Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng chế độ
 Quản lý. Bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
-và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB. Thiết
-bị cũng trở về chế độ điểm danh sau 180 giây không thao tác.
+và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB.
+Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình chờ trên
+trang thiết bị. Sau 180 giây không thao tác, thiết bị tự tiếp tục điểm danh.
 Việc trang tự làm mới không kéo dài phiên.
 [Giao thức Quản lý tại chỗ](LOCAL_MANAGER_PROTOCOL.md)
 
@@ -264,15 +270,17 @@ của ESP32-S3 đang kết nối.
 ./run-local.sh viewer --port /dev/ttyACM0 --test-manager
 ```
 
-Mở [trình xem](http://127.0.0.1:8765/), chọn **Mở chế độ quản lý** và đưa
-một khuôn mặt vào khung. Khi camera phát hiện đúng một khuôn mặt mới,
-trang tự mở phiên **Quản lý mẫu**. Bạn có thể thử thêm, sửa và ngừng hoạt động
-nhân viên mẫu. Dùng thông tin tài khoản tự đặt khi thử thêm nhân viên.
+Mở [trình xem](http://127.0.0.1:8765/) và kiểm tra nhãn **Chế độ thử · Quản lý
+mẫu**. Chọn **Mở chế độ quản lý** và đưa một khuôn mặt vào khung. Khi ESP32-S3
+phát hiện đúng một khuôn mặt trong ảnh mới, trang tự mở phiên Quản lý mẫu
+mà không so khớp danh tính. Thử thêm, sửa hoặc ngừng hoạt động nhân viên mẫu,
+rồi bấm **Thoát phiên thử**. Dùng thông tin đăng nhập tự đặt khi thử thêm.
 
 Dữ liệu mẫu chỉ tồn tại trong thẻ trình duyệt và được đặt lại khi tải lại trang.
-Phiên thử không cần PostgreSQL, API hay bản firmware mới. ESP32-S3 vẫn thực hiện
-điểm danh bình thường nếu đang kết nối với hệ thống thật. Bỏ `--test-manager`
-khi mở lại trình xem để trở về chế độ sử dụng thông thường.
+Chế độ thử chỉ mở trên máy đang cắm USB và có thể chạy khi PostgreSQL và API
+đang tắt. ESP32-S3 vẫn có thể ghi lượt điểm danh thật trong lúc thử. Để trở về
+trình xem thường, dừng trình xem thử bằng Ctrl+C, chạy lại lệnh bên trên
+với `--test-manager` được bỏ đi, rồi tải lại trang.
 
 <a id="ban-xem-thu"></a>
 
@@ -314,11 +322,13 @@ việc với PostgreSQL đã chứa dữ liệu, giữ volume hiện có.
 |---|---|
 | API thoát ngay khi chạy | PostgreSQL đã khởi động, `DATABASE_URL` đúng và migration đã chạy |
 | Trình xem mở nhưng không có hình | Cổng USB, quyền truy cập, dây cáp và ứng dụng khác đang dùng cổng |
+| Trình xem thiếu nút **Mở điều khiển tại chỗ** | Wi-Fi của ESP32-S3 đã kết nối và máy mở trang truy cập được IP nội bộ của bo |
+| Màn hình Quản lý vẫn cũ hoặc thoát không về camera | Kiểm tra phiên bản firmware và trình xem đang chạy. Mở lại từ **Mở điều khiển tại chỗ** |
 | Có hình nhưng không gửi được sự kiện | IP và token đã nhúng, Wi-Fi, đồng hồ và số bản ghi đang chờ |
 | Website không có điểm danh | API và web dùng chung cơ sở dữ liệu, bộ lọc ngày chụp, kết quả nhận diện và xác nhận lưu |
 | Không tải được thư viện khuôn mặt | Nhân viên và mẫu trong PostgreSQL, tệp V3 đã xuất và cấu hình so khớp |
 | Không đăng nhập được | Tài khoản và nhân viên liên kết đang hoạt động, vai trò đúng, tài khoản demo dùng đúng chế độ |
-| Lỗi TLS | CA tin cậy, hạn chứng chỉ, tên DNS hoặc IP trong SAN và thời gian hệ thống |
+| Lỗi TLS | Kiểm tra đồng hồ ESP32-S3, CA, SAN và phiên bản firmware theo [hướng dẫn HTTPS](HTTPS.md#loi-dong-bo-https) |
 | Thiếu môi trường ESP-IDF | Cài bộ công cụ hoặc chọn đúng `IDF_PYTHON_ENV_PATH` |
 
 [Kết quả kiểm thử](VERIFICATION.md) · [Kế hoạch nghiệm thu](ACCEPTANCE_PLAN.md)

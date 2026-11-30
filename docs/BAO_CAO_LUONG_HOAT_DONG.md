@@ -16,6 +16,8 @@ Máy chủ giữ kết quả Unknown trong lịch sử nhận diện. Với các
 
 Quản lý xác thực khuôn mặt tại Edge để mở **Manager Mode**. Khi có kết nối máy chủ, quản lý có thể thêm, cập nhật hoặc ngừng hoạt động nhân viên. Thêm và cập nhật cần chụp khuôn mặt hợp lệ. Ngừng hoạt động cần xác nhận và xác thực lại khuôn mặt quản lý. Máy chủ lưu thay đổi chính thức, sau đó Edge kiểm tra và áp dụng phiên bản thư viện khuôn mặt mới. Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng Manager Mode. Thiết bị trở lại chế độ điểm danh khi quản lý thoát hoặc sau 180 giây không thao tác.
 
+Từ trình xem USB, trang xác thực Quản lý mở trong cùng thẻ và hiển thị hình camera trực tiếp. Nút **Thoát về điểm danh** đưa người dùng về camera. Chế độ thử qua USB mở phiên Quản lý mẫu khi phát hiện một khuôn mặt và lưu thao tác mẫu trong thẻ trình duyệt. [Hướng dẫn chạy chế độ thử](SETUP.md#thu-che-do-quan-ly)
+
 ## 4. Tra cứu và hiệu chỉnh trên website
 
 - **Nhân viên** xem điểm danh của mình, gửi giờ đề xuất kèm lý do và theo dõi kết quả xử lý.

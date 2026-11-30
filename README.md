@@ -38,25 +38,43 @@ tài khoản đã liên kết. Để nhận lượt điểm danh, cấp nguồn 
 firmware và chờ thiết bị kết nối Wi-Fi, đồng bộ giờ. Mở IP nội bộ của
 ESP32-S3 để dùng chế độ Quản lý tại chỗ.
 
-**4. Mở trình xem USB nếu cần xem camera.** Kết nối USB, tìm cổng và thay
-`/dev/ttyACM0` bằng cổng vừa tìm được.
+**4. Mở trình xem USB nếu cần xem camera hoặc vào chế độ Quản lý.** Kết nối
+USB, tìm cổng và thay `/dev/ttyACM0` bằng cổng vừa tìm được.
 
 ```bash
 .venv/bin/python -m serial.tools.list_ports
 ./run-local.sh viewer --port /dev/ttyACM0
 ```
 
-[Trình xem camera](http://127.0.0.1:8765/) ·
-[Kiểm tra lượt điểm danh đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
+Trong [trình xem camera](http://127.0.0.1:8765/), chọn **Mở điều khiển tại chỗ**
+→ **Mở chế độ quản lý**. Canh mặt theo hình trực tiếp và bấm **Xác thực khuôn mặt**
+khi nút sáng. Bấm **Thoát về điểm danh** để trở lại trình xem trong cùng thẻ.
+[Kiểm tra lần chạy đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
 
-Để thử giao diện Quản lý với camera USB và dữ liệu mẫu, chạy trình xem với
-`--test-manager`. [Hướng dẫn chế độ thử](docs/SETUP.md#thu-che-do-quan-ly)
+**Chỉ thử giao diện Quản lý.** Dừng trình xem thường trước khi chạy lệnh sau.
+Chế độ này cần ESP32-S3 qua USB, tự mở phiên Quản lý mẫu khi phát hiện một
+khuôn mặt trong hình mới và lưu thay đổi trong thẻ trình duyệt.
 
-**Dừng hệ thống.** Bấm Ctrl+C trong từng cửa sổ dịch vụ, rồi chạy
-`docker compose stop postgres` để dừng PostgreSQL và giữ dữ liệu.
+```bash
+./run-local.sh viewer --port /dev/ttyACM0 --test-manager
+```
+
+[Chế độ thử và cách quay lại trình xem thường](docs/SETUP.md#thu-che-do-quan-ly)
+
+**Dừng hệ thống.** Nếu thiết bị còn lượt chờ đồng bộ, giữ thiết bị và API
+hoạt động cho đến khi hàng đợi về 0. Sau đó bấm Ctrl+C trong từng cửa sổ
+dịch vụ và chạy `docker compose stop postgres` để dừng PostgreSQL.
+
+## Cập nhật firmware
+
+Mỗi lần chạy lại với cùng firmware và cấu hình, chỉ cần cấp nguồn cho bo.
+Biên dịch và nạp lại khi firmware hoặc cấu hình nhúng thay đổi, chẳng hạn
+Wi-Fi, URL API hoặc CA. Trình xem USB và chế độ thử chạy trên máy tính.
+[Quy trình cập nhật ESP32-S3](docs/SETUP.md#6-build-the-esp32-s3-firmware)
 
 Dự án sử dụng một firmware trong `esp32s3-firmware/`. SRS v1.3 xác định ESP32-S3
-là thiết bị nghiệm thu. Các phép đo trên thiết bị thật đang chờ thực hiện.
+là thiết bị nghiệm thu. Một số luồng đã kiểm tra trên bo thật. Các phép đo
+độ chính xác, thời gian và độ bền còn cần thực hiện.
 [Đặc tả](web/Report.pdf) · [Kế hoạch nghiệm thu](docs/ACCEPTANCE_PLAN.md) ·
 [Kết quả kiểm thử](docs/VERIFICATION.md) · [Cấu trúc mã nguồn](docs/CODEBASE.md)
 

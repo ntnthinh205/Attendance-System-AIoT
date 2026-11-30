@@ -89,7 +89,28 @@ chưa được tin cậy, trình duyệt phải từ chối kết nối. Nghiệ
 kiểm tra đường truyền qua các mạng theo SRS.
 [Trang đăng nhập](https://127.0.0.1:8000/login/)
 
-## 4. HTTP trong môi trường phát triển
+<a id="loi-dong-bo-https"></a>
+
+## 4. Khi có hình nhưng báo lỗi đồng bộ HTTPS
+
+1. Kiểm tra bo đã có Wi-Fi và đã đồng bộ giờ. Hình ảnh qua USB vẫn có thể
+   cập nhật khi ESP32-S3 chưa truy cập được API.
+2. Kiểm tra API từ máy có thể truy cập cùng địa chỉ mà ESP32-S3 dùng. Thay
+   `YOUR_STABLE_LAN_IP` bằng IP trong `server_url`.
+
+   ```bash
+   curl --cacert var/tls/ca.crt https://YOUR_STABLE_LAN_IP:8766/health
+   openssl x509 -in var/tls/server.crt -noout -dates -ext subjectAltName
+   ```
+
+3. Nếu nhật ký USB có lỗi cấp phát `mbedtls_ssl_setup` mã `-0x008D`,
+   kiểm tra phiên bản firmware. Cấu hình hiện tại cấp phát bộ đệm mbedTLS
+   trong PSRAM và giữ xác minh chứng chỉ. Nếu cần cập nhật, làm theo
+   [quy trình nạp firmware](SETUP.md#6-build-the-esp32-s3-firmware) sau khi
+   hàng đợi đã về 0. Nếu hàng đợi chưa xả được, giữ bo hoạt động để giữ các
+   lượt trong PSRAM và tiếp tục kiểm tra kết nối.
+
+## 5. HTTP trong môi trường phát triển
 
 Chỉ dùng tùy chọn `--allow-http` khi cần chạy thử qua HTTP và cả
 `TLS_CERT_FILE` lẫn `TLS_KEY_FILE` đều chưa được đặt. Để biên dịch firmware
