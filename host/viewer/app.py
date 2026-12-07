@@ -25,7 +25,7 @@ def main():
     parser.add_argument('--http-port', type=int, default=8765)
     parser.add_argument('--host', default='127.0.0.1', help='Listen address; use computer Wi-Fi IP for LAN viewing')
     parser.add_argument('--no-browser', action='store_true')
-    parser.add_argument('--test-manager', action='store_true', help='Thử chế độ Quản lý bằng dữ liệu mẫu trên máy này')
+    parser.add_argument('--test-manager', action='store_true', help='Thử giao diện Quản lý từ trình xem điểm danh')
     parser.add_argument('--database', default=str(FACES_PATH), help='Deprecated compatibility argument; viewer never reads face data')
     args = parser.parse_args()
     try:
@@ -34,25 +34,24 @@ def main():
         loopback = False
     if args.test_manager and not loopback:
         parser.error('Chế độ thử Quản lý chỉ chạy trên địa chỉ loopback.')
-    page = PAGE
+    demo_page = None
     demo_script = None
     if args.test_manager:
         manager_page = Path(__file__).resolve().parents[2] / 'esp32s3-firmware/main/local_manager.html'
-        page = (manager_page.read_text(encoding='utf-8')
+        demo_page = (manager_page.read_text(encoding='utf-8')
                 .replace('fetch(', 'managerDemoRequest(')
                 .replace('<script>', '<script src="/manager-demo.js"></script>\n<script>', 1)
-                .replace('</header>', '</header>\n  <p class="notice"><strong>Chế độ thử · Quản lý mẫu</strong><br>'
-                         'Thao tác với dữ liệu mẫu trong thẻ này.</p>', 1)
-                .replace('</style>', '#verify{display:none}\n</style>', 1)
-                .replace('Đã tạm dừng điểm danh.', 'Phiên Quản lý mẫu đang mở.')
-                .replace('Điểm danh tại chỗ', 'Thử chế độ Quản lý')
-                .replace('Thoát về điểm danh', 'Thoát phiên thử')
+                .replace('</style>', '#verify,#password-login{display:none}\n</style>', 1)
+                .replace('Đã tạm dừng điểm danh.', '')
+                .replace("if (fromViewer && next?.mode === 'attendance') location.replace(viewer.origin + '/');",
+                         "if (next?.mode === 'attendance') location.replace('/');")
                 .encode('utf-8'))
         demo_script = Path(__file__).with_name('manager-demo.js').read_bytes()
     access_key = secrets.token_urlsafe(12) if not loopback else None
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
     state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
-                 usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.)
+                 usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.,
+                 check_in='', check_in_received=0.)
     lock = threading.Lock()
     changed = threading.Condition(lock)
     timestamps = deque(maxlen=120)
@@ -92,6 +91,11 @@ def main():
                                 continue
                             with lock:
                                 now = time.monotonic()
+                                event_id = result.get('event_id')
+                                if (result['source'] == 'edge' and result['status'] == 'matched'
+                                        and result.get('event_status') == 'saved' and isinstance(event_id, str)
+                                        and event_id and event_id != state['check_in']):
+                                    state.update(check_in=event_id, check_in_received=now)
                                 previous = state['match']
                                 # A save outcome can arrive and be replaced between HTTP polls.
                                 if (result.get('source') == 'edge' and result['status'] in ('matched', 'unknown')
@@ -223,6 +227,8 @@ def main():
                 match = state['match']
                 match_age = time.monotonic()-state['match_received']
                 device = state['device'] if time.monotonic()-state['device_received'] <= 3 else None
+                if state['check_in'] and time.monotonic()-state['check_in_received'] <= 3:
+                    status['check_in'] = state['check_in']
             fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
             status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
                           people=[], enrollment_enabled=False)
@@ -233,12 +239,16 @@ def main():
                 status['recognition'] = dict(status='unavailable', source='edge' if hybrid else 'computer', reason=QUALITY_MESSAGES.get(quality.get('status'), 'Khuôn mặt chưa đạt chất lượng.'))
             status['hybrid'] = hybrid
             status['device'] = device
+            if args.test_manager:
+                status['manager_demo'] = True
             if path == '/':
-                code, mime, body = 200, 'text/html; charset=utf-8', page
+                code, mime, body = 200, 'text/html; charset=utf-8', PAGE
+            elif path == '/manager-preview' and demo_page is not None:
+                code, mime, body = 200, 'text/html; charset=utf-8', demo_page
             elif path == '/manager-demo.js' and demo_script is not None:
                 code, mime, body = 200, 'text/javascript; charset=utf-8', demo_script
             elif path == '/manager-demo-camera' and args.test_manager:
-                return self.json_response(200, dict(sequence=face_sequence, present=bool(fresh and face and face.get('faces', 0) >= 1)))
+                return self.json_response(200, dict(sequence=face_sequence, present=bool(fresh and face and face.get('faces') == 1)))
             elif path == '/face':
                 code, mime, body = 410, 'application/json', b'{"error":"Face vectors stay on the Edge; use local Manager Mode"}'
             elif path == '/status':
@@ -249,8 +259,9 @@ def main():
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
-            if path == '/' and args.test_manager:
-                self.send_header('Content-Security-Policy', "connect-src 'self'; form-action 'none'; base-uri 'none'")
+            if path == '/manager-preview' and demo_page is not None:
+                self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                 "style-src 'self' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -267,7 +278,7 @@ def main():
         browser_host = '127.0.0.1' if args.host == '0.0.0.0' else args.host
         url = f'http://{browser_host}:{args.http_port}'
         if args.test_manager:
-            print(f'Thử chế độ Quản lý: {url}', flush=True)
+            print(f'Camera viewer: {url}', flush=True)
         else:
             print(f'Camera viewer: {url}', flush=True)
             print('Read-only diagnostics; face data is canonical in PostgreSQL and matching runs on Edge', flush=True)

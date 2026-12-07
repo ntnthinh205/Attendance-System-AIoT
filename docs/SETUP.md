@@ -277,26 +277,28 @@ Việc trang tự làm mới không kéo dài phiên.
 
 <a id="thu-che-do-quan-ly"></a>
 
-### Thử chế độ Quản lý với camera USB
+### Trình diễn điểm danh và Quản lý với camera USB
 
-Đóng trình xem USB đang chạy rồi mở lại với tùy chọn sau. Dùng cổng USB
-của ESP32-S3 đang kết nối.
+Dùng firmware, thư viện khuôn mặt, API, website và PostgreSQL đang chạy.
+Dừng trình xem hiện tại, rồi mở bằng cổng USB của bo.
 
 ```bash
 ./run-local.sh viewer --port /dev/ttyACM0 --test-manager
 ```
 
-Mở [trình xem](http://127.0.0.1:8765/) và kiểm tra nhãn **Chế độ thử · Quản lý
-mẫu**. Chọn **Mở chế độ quản lý** và đưa người vào khung. Khi ESP32-S3
-phát hiện ít nhất một khuôn mặt trong ảnh mới, trang tự mở phiên Quản lý mẫu
-mà không so khớp danh tính. Thử thêm, sửa hoặc ngừng hoạt động nhân viên mẫu,
-rồi bấm **Thoát phiên thử**. Dùng thông tin đăng nhập tự đặt khi thử thêm.
+[Camera điểm danh](http://127.0.0.1:8765/) hiển thị **Điểm danh thành công**
+khoảng 3 giây khi camera phát hiện đúng một khuôn mặt. Xác nhận trình diễn chỉ
+hiển thị trong trình xem. Khi chạy bình thường, thông báo này xuất hiện khi
+ESP32-S3 lưu một lượt điểm danh. Trạng thái đồng bộ hiển thị riêng.
+Chọn **Mở điều khiển tại chỗ** → **Mở chế độ quản lý** rồi
+đưa một khuôn mặt vào khung để mở giao diện Quản lý trong trình duyệt.
+Thay đổi nhân viên trong phiên này chỉ tồn tại trong thẻ và sẽ đặt lại khi
+tải trang. Trong lúc đó, bo vẫn tiếp tục nhận diện và điểm danh bằng thư viện
+hiện có. Bấm **Thoát về điểm danh** để trở lại camera.
 
-Dữ liệu mẫu chỉ tồn tại trong thẻ trình duyệt và được đặt lại khi tải lại trang.
-Chế độ thử chỉ mở trên máy đang cắm USB và có thể chạy khi PostgreSQL và API
-đang tắt. ESP32-S3 vẫn có thể ghi lượt điểm danh thật trong lúc thử. Để trở về
-trình xem thường, dừng trình xem thử bằng Ctrl+C, chạy lại lệnh bên trên
-với `--test-manager` được bỏ đi, rồi tải lại trang.
+Để thay đổi hồ sơ nhân viên thật, mở IP nội bộ của ESP32-S3 và xác thực
+Quản lý theo quy trình thông thường. Bạn cũng có thể chạy lại trình xem
+bỏ tùy chọn `--test-manager` để nút **Mở điều khiển tại chỗ** mở trang của bo.
 
 <a id="ban-xem-thu"></a>
 

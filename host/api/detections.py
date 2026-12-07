@@ -93,7 +93,8 @@ def store_detection(metadata, image, database_url, media_root, device_id):
             connection.execute("SELECT pg_notify('attendance_image_deadlines','')")
         # An uncertain commit keeps its image: retry resolves it; orphan cleanup is separately locked.
     except HTTPException as exc:
-        logger.warning('Detection %s rejected: HTTP %s', metadata.detection_id, exc.status_code)
+        logger.warning('Detection %s with gallery %s rejected: HTTP %s (%s)',
+                       metadata.detection_id, metadata.gallery_revision, exc.status_code, exc.detail)
         raise
     except (psycopg.Error, OSError) as exc:
         logger.error('Detection %s storage failure: %s', metadata.detection_id, type(exc).__name__)

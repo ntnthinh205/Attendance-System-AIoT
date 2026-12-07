@@ -2,12 +2,12 @@ window.managerUsbStreamUrl = '/stream';
 
 const managerDemoRequest = (() => {
   const employees = new Map([
-    ['NV-MAU', {employee_id:'NV-MAU', name:'Nguyễn Minh An', role:'employee', version:1}]
+    ['NV-001', {employee_id:'NV-001', name:'Nguyễn Minh An', role:'employee', version:1}]
   ]);
   let mode = 'attendance', deadline = 0, captureAfter = 0;
   let faceReady = false, deleteTarget = null, deleteReady = false;
 
-  function enter(next, seconds = 600) {
+  function enter(next, seconds = 180) {
     mode = next;
     deadline = next === 'attendance' ? 0 : Date.now() + seconds * 1000;
     faceReady = false;
@@ -38,7 +38,7 @@ const managerDemoRequest = (() => {
   return async (path, options = {}) => {
     if (deadline && Date.now() >= deadline) {
       attendance();
-      if (path === '/status') return status({message:'Phiên thử đã hết hạn.'});
+      if (path === '/status') return status({message:'Phiên đã hết hạn.'});
     }
     const verifying = mode === 'authenticating' || mode === 'reauthenticating';
     if (path === '/status') {
@@ -48,7 +48,7 @@ const managerDemoRequest = (() => {
         if (deadline !== requestedDeadline) return status();
         if (deadline && Date.now() >= deadline) {
           attendance();
-          return status({message:'Phiên thử đã hết hạn.'});
+          return status({message:'Phiên đã hết hạn.'});
         }
         if (present && sequence > captureAfter) {
           if (verifying) {
@@ -82,7 +82,7 @@ const managerDemoRequest = (() => {
       return status();
     }
     if (action === 'enroll' && mode === 'manager' && !deleteReady) {
-      await captureFor('enrolling', 600);
+      await captureFor('enrolling', 180);
       return status();
     }
     const employee = employees.get(employee_id);
@@ -92,7 +92,7 @@ const managerDemoRequest = (() => {
       if (updating || creating) {
         employees.set(employee_id, {employee_id, name, role, version:expected_version + 1});
         enter('manager');
-        return status({change_committed:true, message:'Đã lưu dữ liệu mẫu.'});
+        return status({change_committed:true, message:'Đã lưu trong phiên này.'});
       }
       return status({message:'Mã nhân viên đã tồn tại hoặc dữ liệu đã thay đổi.'});
     }
@@ -106,7 +106,7 @@ const managerDemoRequest = (() => {
       deleteTarget = null;
       deleteReady = false;
       enter('manager');
-      return status({change_committed:true, message:'Đã ngừng hoạt động nhân viên mẫu.'});
+      return status({change_committed:true, message:'Đã ngừng hoạt động trong phiên này.'});
     }
     return Response.json({}, {status:409});
   };

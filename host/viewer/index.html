@@ -99,7 +99,10 @@ const guidance = {
 
 let busy = false;
 let latest = null;
-let lastPulseKey = '';
+let confirmedUntil = 0;
+let lastCheckIn = '';
+let demoPresent = false;
+let demoAbsentSince = null;
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
@@ -128,34 +131,50 @@ function update(s) {
   const face = s.face;
   const recognition = s.recognition;
   const device = s.device;
+  const demo = s.manager_demo;
   updateAiDebug(face, stale);
   const paused = (!stale && recognition?.event_status === 'manager_mode_paused') ||
     (device?.mode && !['attendance','unavailable'].includes(device.mode));
-  const eligible = !stale && !paused && face?.quality?.accepted && recognition?.source === 'edge';
+  const active = !stale && !paused;
+  const demoCheckIn = demo && active && face?.faces === 1;
+  const eligible = !demo && active && face?.quality?.accepted && recognition?.source === 'edge';
   const matched = eligible && recognition.status === 'matched';
   const unknown = eligible && recognition.status === 'unknown';
 
+  const now = performance.now();
+  if (demo && active && face?.faces === 0) {
+    demoAbsentSince ??= now;
+    if (now - demoAbsentSince >= 2000) demoPresent = false;
+  } else {
+    demoAbsentSince = null;
+  }
+  const newDemoCheckIn = demoCheckIn && !demoPresent;
+  if (demoCheckIn) demoPresent = true;
+  const newCheckIn = !demo && s.check_in && s.check_in !== lastCheckIn;
+  if (newCheckIn) lastCheckIn = s.check_in;
+  if (newDemoCheckIn || newCheckIn) confirmedUntil = now + 3000;
+  const confirmed = now < confirmedUntil;
+
   const preview = $('preview');
   const feedback = $('preview-feedback');
-  preview.classList.toggle('recognized', matched);
-  feedback.hidden = !matched && !unknown;
-  feedback.dataset.tone = unknown ? 'warning' : 'success';
-  text('preview-feedback', matched ? `✓ Đã nhận diện: ${recognition.name}` :
+  preview.classList.toggle('recognized', matched || confirmed);
+  feedback.hidden = !confirmed && !matched && !unknown;
+  feedback.dataset.tone = unknown && !confirmed ? 'warning' : 'success';
+  text('preview-feedback', confirmed ? '✓ Điểm danh thành công' : matched ? `✓ Đã nhận diện: ${recognition.name}` :
     unknown ? 'Khuôn mặt chưa có trong danh sách' : '');
-  const pulseKey = matched ? `${recognition.id || recognition.name}:${recognition.event_id || ''}` : '';
-  if (pulseKey && pulseKey !== lastPulseKey) {
+  if (newDemoCheckIn || newCheckIn) {
     preview.classList.remove('success-pulse');
     void preview.offsetWidth;
     preview.classList.add('success-pulse');
   }
-  lastPulseKey = pulseKey;
 
   $('connection').hidden = !cameraOffline;
   text('connection', s.error || s.age > 2 ? 'Kiểm tra kết nối camera.' : 'Đang kết nối camera…');
-  drawBoxes(face, stale || paused);
+  drawBoxes(face, !active);
   text('recognition', paused ? 'Đã tạm dừng điểm danh' :
-    matched ? recognition.name : unknown ? 'Không xác định' : 'Camera điểm danh');
-  text('quality', paused ? '' : matched ? 'Đã nhận diện' : unknown ? 'Không tính vào điểm danh.' :
+    demo && confirmed ? 'Bạn' : matched ? recognition.name : unknown ? 'Không xác định' : 'Camera điểm danh');
+  text('quality', paused ? '' : demo && confirmed ? 'Lượt này chỉ hiển thị trên màn hình.' :
+    matched ? 'Đã nhận diện' : unknown ? 'Không tính vào điểm danh.' :
     stale ? 'Hãy chờ hình ảnh từ camera.' : guidance[face?.quality?.status] || 'Nhìn thẳng và đặt mặt vào khung.');
 
   if (!matched && !unknown) latest = null;
@@ -200,12 +219,12 @@ function update(s) {
   } else if (pending > 0) {
     sync = `${pending} lượt chờ đồng bộ`;
   }
-  $('device').hidden = !sync || stale;
+  $('device').hidden = demo || !sync || stale;
   $('device').dataset.tone = tone;
   text('device', sync);
   const ip = device?.local_ip;
-  $('manage').hidden = !(device?.wifi && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip || ''));
-  if (!$('manage').hidden) $('manage').href = 'http://' + ip + '/?from=camera';
+  $('manage').hidden = !(demo || (device?.wifi && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip || '')));
+  if (!$('manage').hidden) $('manage').href = demo ? '/manager-preview' : 'http://' + ip + '/?from=camera';
 }
 
 async function refresh() {

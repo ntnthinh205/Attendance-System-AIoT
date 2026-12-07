@@ -34,6 +34,9 @@ class Device:
         count = Path(fixture+'.count')
         face = dict(model='MBF_S8_V1', faces=int(count.read_text() or '0') if demo else 1,
                     dimensions=0 if demo else 512, embedding=[] if demo else [1.]+[0.]*511, boxes=[])
+        if demo:
+            face['quality'] = dict(accepted=face['faces'] == 1,
+                                   status='accepted' if face['faces'] == 1 else 'no_face')
         if Path(fixture+'.quality').exists():
             face['quality'] = dict(accepted=False, status='too_far')
         frame = b64encode(Path(fixture+'.jpg').read_bytes()) if demo else b'/9j/2Q=='
@@ -88,6 +91,9 @@ class HttpTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as demo_script:
                     urlopen(base+'/manager-demo.js')
                 self.assertEqual(demo_script.exception.code, 404)
+                with self.assertRaises(urllib.error.HTTPError) as demo_page:
+                    urlopen(base+'/manager-preview')
+                self.assertEqual(demo_page.exception.code, 404)
                 with self.assertRaises(urllib.error.HTTPError) as unauthorized:
                     enroll('An')
                 self.assertEqual(unauthorized.exception.code, 403)
@@ -139,16 +145,19 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(hybrid['recognition']['source'], 'edge')
                 self.assertEqual(hybrid['recognition']['event_status'], 'saved')
                 self.assertEqual(hybrid['recognition']['event_id'], 'edge-event')
+                self.assertEqual(hybrid.get('check_in'), 'edge-event')
                 Path(str(path)+'.changed').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
-                        changed = json.load(response)['recognition']
+                        changed_status = json.load(response)
+                    changed = changed_status['recognition']
                     if changed.get('id') == 'other-id':
                         break
                     time.sleep(.05)
                 self.assertEqual(changed.get('id'), 'other-id')
                 self.assertEqual(changed['event_status'], 'none')
                 self.assertEqual(changed['event_id'], '')
+                self.assertEqual(changed_status.get('check_in'), 'edge-event')
                 Path(str(path)+'.quality').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
@@ -182,7 +191,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('loopback', result.stderr)
 
-    def test_manager_demo_auto_passes_with_any_face_and_keeps_changes_in_the_tab(self):
+    def test_demo_shows_check_in_and_keeps_manager_changes_in_the_tab(self):
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -226,16 +235,28 @@ class HttpTests(unittest.TestCase):
             posts = []
             page.on('request', lambda request: posts.append(request.url) if request.method == 'POST' else None)
             page.goto(base)
-            expect(page.get_by_text('Chế độ thử · Quản lý mẫu')).to_be_visible()
+            expect(page.locator('#manage')).to_be_visible()
+            expect(page.locator('#preview-feedback')).to_be_hidden()
+            count.write_text('1')
+            success = '✓ Điểm danh thành công'
+            expect(page.locator('#preview-feedback')).to_have_text(success)
+            expect(page.locator('#device')).to_be_hidden()
+            with urlopen(base+'/status') as response:
+                self.assertEqual(json.load(response)['recognition']['status'], 'unavailable')
+            expect(page.locator('#preview-feedback')).to_be_hidden(timeout=5000)
+            count.write_text('2')
+            expect(page.locator('#preview-feedback')).to_be_hidden()
+            page.locator('#manage').click()
+            expect(page.get_by_text('Chế độ thử · Quản lý mẫu')).to_have_count(0)
             page.locator('#start').click()
             expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
             expect(page.locator('#camera-preview')).to_be_visible()
-            page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
-            count.write_text('2')
-            for _ in range(2):
-                with page.expect_response('**/manager-demo-camera') as camera_response:
-                    pass
-                self.assertTrue(camera_response.value.json()['present'])
+            expect(page.locator('#camera-preview')).to_have_js_property('naturalWidth', 320)
+            with page.expect_response('**/manager-demo-camera') as camera_response:
+                pass
+            self.assertFalse(camera_response.value.json()['present'])
+            expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
+            count.write_text('1')
             expect(page.locator('#roster')).to_contain_text('Nguyễn Minh An')
             page.locator('#new').click()
             page.locator('#employee-id').fill('NV-DEMO')
@@ -247,6 +268,7 @@ class HttpTests(unittest.TestCase):
             expect(page.locator('#roster')).to_contain_text('Lê Minh An')
             other = context.new_page()
             other.goto(base)
+            other.locator('#manage').click()
             other.locator('#start').click()
             expect(other.locator('#roster')).to_contain_text('Nguyễn Minh An')
             expect(other.locator('#roster')).not_to_contain_text('Lê Minh An')
@@ -261,7 +283,24 @@ class HttpTests(unittest.TestCase):
             page.locator('#remove').click()
             expect(person).to_have_count(0)
             page.locator('#exit').click()
-            expect(page.locator('#start')).to_be_enabled()
+            expect(page.locator('#preview-feedback')).to_have_text(success)
+            expect(page.locator('#manage')).to_be_visible()
+            Path(str(path)+'.unplug').touch()
+            expect(page.locator('#connection')).to_be_visible()
+            expect(page.locator('#preview-feedback')).to_have_text(success)
+            expect(page.locator('#preview-feedback')).to_be_hidden(timeout=5000)
+
+            normal = context.new_page()
+            live = dict(age=0, face_age=0, face={'faces': 1, 'quality': {'accepted': True}},
+                        recognition={'source': 'edge', 'status': 'matched', 'name': 'An',
+                                     'event_status': 'queue_full'})
+            normal.route('**/status', lambda route: route.fulfill(json=live))
+            normal.goto(base, wait_until='domcontentloaded')
+            feedback = normal.locator('#preview-feedback')
+            expect(feedback).to_have_text('✓ Đã nhận diện: An')
+            live.update(check_in='edge-event', face={'faces': 0}, recognition={'status': 'unavailable'})
+            expect(feedback).to_have_text(success)
+            expect(feedback).to_be_hidden(timeout=5000)
             self.assertEqual(posts, [])
             request = urllib.request.Request(base+'/manager', data=b'{}')
             with self.assertRaises(urllib.error.HTTPError) as denied:

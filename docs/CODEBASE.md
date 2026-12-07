@@ -133,13 +133,14 @@ Operational employee and face-data changes go through the authenticated firmware
 interface and Device API. The USB viewer opens the firmware page in the same tab.
 An explicit exit returns to the viewer when the session started there.
 
-With `--test-manager`, the viewer serves a copy of the firmware page with
-browser-local sample employees. It reads the camera and fresh face count over
-USB, simulates opening a Manager session as soon as at least one face is present
-(without identity matching), and discards sample changes on reload. This is a
-loopback-only UI simulation; real firmware Manager authentication remains
-face-matched. Firmware, PostgreSQL, and the Device API continue their regular
-operation.
+With `--test-manager`, the attendance screen shows a local confirmation for
+a fresh single face. Its Manager link opens a loopback preview of the device
+page. A fresh single face opens a browser-only session, and personnel edits
+are local to that tab.
+The ESP32 still uses its canonical gallery and records attendance through the
+configured API and PostgreSQL. Production Manager controls continue to use the
+device session and authorization. The preview exercises the interface for
+U001/U002/U007 and F03/F04. C02, C10–C14, and N16 still apply to the live device.
 [Manager test setup](SETUP.md#thu-che-do-quan-ly)
 
 ## Data locations

@@ -53,19 +53,28 @@ Khi cần xem chỉ số AI an toàn, mở `http://127.0.0.1:8765/?debug=1`.
 Khung này hiện thời gian inference, số chiều và norm L2; không hiển thị vector khuôn mặt.
 [Kiểm tra lần chạy đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
 
-**Chỉ thử giao diện Quản lý.** Dừng trình xem thường trước khi chạy lệnh sau.
-Chế độ này cần ESP32-S3 qua USB, tự mở phiên Quản lý mẫu khi phát hiện một
-khuôn mặt trong hình mới và lưu thay đổi trong thẻ trình duyệt.
+**Trình diễn điểm danh và Quản lý.** Dừng trình xem đang mở rồi chạy
+lệnh sau với cổng USB của bo. Một khuôn mặt trong khung sẽ hiện xác nhận
+điểm danh hoặc mở phiên Quản lý trong trình duyệt. Xác nhận trên màn hình
+không tạo bản ghi điểm danh.
 
 ```bash
 ./run-local.sh viewer --port /dev/ttyACM0 --test-manager
 ```
 
-[Chế độ thử và cách quay lại trình xem thường](docs/SETUP.md#thu-che-do-quan-ly)
+[Cách trình diễn và mở Quản lý thật](docs/SETUP.md#thu-che-do-quan-ly)
 
 **Dừng hệ thống.** Nếu thiết bị còn lượt chờ đồng bộ, giữ thiết bị và API
 hoạt động cho đến khi hàng đợi về 0. Sau đó bấm Ctrl+C trong từng cửa sổ
 dịch vụ và chạy `docker compose stop postgres` để dừng PostgreSQL.
+
+## HTTPS khi đổi mạng Wi-Fi hoặc IP máy chủ
+
+Trang kiểm tra trên `127.0.0.1` có thể hoạt động trong khi ESP32-S3 vẫn
+trỏ đến IP LAN cũ. Dùng cùng một IP LAN ổn định trong `server_url` của
+thiết bị và trong SAN của chứng chỉ máy chủ. Nếu bo còn lượt chờ, khôi phục
+kết nối với API ở địa chỉ cũ để đồng bộ hết trước khi nạp lại ứng dụng.
+[Cấp lại chứng chỉ bằng CA hiện có và cập nhật thiết bị](docs/HTTPS.md#doi-ip-lan)
 
 ## Cập nhật firmware
 

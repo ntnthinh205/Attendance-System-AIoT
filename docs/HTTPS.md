@@ -113,7 +113,61 @@ tiếp từ trình duyệt đến Device API qua HTTPS; trình duyệt phải ti
    hàng đợi đã về 0. Nếu hàng đợi chưa xả được, giữ bo hoạt động để giữ các
    lượt trong PSRAM và tiếp tục kiểm tra kết nối.
 
-## 5. HTTP trong môi trường phát triển
+<a id="doi-ip-lan"></a>
+
+## 5. Cấp lại chứng chỉ khi IP LAN thay đổi
+
+1. Dùng `ip -4 -br address` để tìm IP của máy chạy API trên cùng mạng với
+   ESP32-S3. Nếu trình xem còn báo lượt chờ, giữ bo hoạt động. Khôi phục
+   kết nối với API ở IP cũ nếu có thể và chờ hàng đợi về 0 trước khi nạp
+   ứng dụng. Lượt chưa gửi nằm trong PSRAM và sẽ mất khi bo khởi động lại.
+2. Nếu còn CA và khóa hiện có trong `var/tls/`, dùng chúng để ký lại chứng
+   chỉ máy chủ. Thay `192.168.83.122` bằng IP LAN hiện tại. Lệnh tạo chứng
+   chỉ trong thư mục mới và giữ chứng chỉ đang dùng để có thể quay lại.
+
+   ```bash
+   (
+     set -eu
+     lan_ip=192.168.83.122
+     umask 077
+     mkdir var/tls-next
+     openssl req -new -key var/tls/server.key \
+       -subj '/CN=Attendance development server' -out var/tls-next/server.csr
+     cat > var/tls-next/server.ext <<EOF
+   basicConstraints=critical,CA:FALSE
+   keyUsage=critical,digitalSignature
+   extendedKeyUsage=serverAuth
+   subjectAltName=DNS:localhost,IP:127.0.0.1,IP:${lan_ip}
+   EOF
+     openssl x509 -req -in var/tls-next/server.csr \
+       -CA var/tls/ca.crt -CAkey var/tls/ca.key \
+       -set_serial "0x$(openssl rand -hex 16)" -days 90 -sha256 \
+       -extfile var/tls-next/server.ext -out var/tls-next/server.crt
+     openssl verify -CAfile var/tls/ca.crt -purpose sslserver \
+       -verify_ip "$lan_ip" var/tls-next/server.crt
+   )
+   ```
+
+   Nếu thư mục `var/tls-next` đã tồn tại, chọn tên thư mục mới trong lệnh
+   và dùng cùng đường dẫn khi chỉnh `.env`. Nếu không còn khóa CA, tạo bộ
+   chứng chỉ mới theo mục 1 với `--output` trỏ đến thư mục mới, sau đó cập
+   nhật CA trên thiết bị và trình duyệt.
+3. Đặt `TLS_CERT_FILE=var/tls-next/server.crt` trong `.env`, giữ
+   `TLS_KEY_FILE=var/tls/server.key` khi dùng lệnh ký lại ở trên và khởi động
+   lại API. Khởi động lại website nếu nó dùng cùng cấu hình TLS. Kiểm tra
+   API qua IP LAN mới bằng CA hiện có.
+
+   ```bash
+   curl --cacert var/tls/ca.crt https://192.168.83.122:8766/health
+   ```
+
+4. Trong `esp32s3-firmware/edge_config.json`, đổi `server_url` sang
+   `https://192.168.83.122:8766`. Giữ `server_ca_path` là
+   `../var/tls/ca.crt` nếu đã giữ CA cũ. Biên dịch và nạp ứng dụng sau khi
+   đã đồng bộ hết lượt chờ, rồi thử lại chế độ Quản lý.
+   [Quy trình nạp firmware](SETUP.md#6-build-the-esp32-s3-firmware)
+
+## 6. HTTP trong môi trường phát triển
 
 Chỉ dùng tùy chọn `--allow-http` khi cần chạy thử qua HTTP và cả
 `TLS_CERT_FILE` lẫn `TLS_KEY_FILE` đều chưa được đặt. Để biên dịch firmware
