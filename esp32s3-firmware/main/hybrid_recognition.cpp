@@ -45,6 +45,7 @@ using namespace hybrid_core;
 QueueHandle_t queue;
 SemaphoreHandle_t state_mutex;
 SemaphoreHandle_t gallery_mutex;
+SemaphoreHandle_t http_request_mutex;
 std::atomic<uint32_t> quality_generation{0};
 uint8_t *gallery = nullptr;
 size_t gallery_size = 0;
@@ -140,8 +141,13 @@ bool persist_events() {
     free(text); return ok;
 }
 struct BodyPart { const uint8_t *data; size_t size; };
-bool request_parts(const char *path,const BodyPart *parts,size_t count,const char *content_type,
-                   char **response,int *size,size_t limit,std::string &error,int timeout_ms=1500) {
+bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,const char *content_type,
+                            char **response,int *size,size_t limit,std::string &error,int timeout_ms) {
+    const int64_t started=esp_timer_get_time();
+    const char *stage="connect";
+    size_t total_sent=0;
+    int last_write=0, response_status=0;
+    int64_t last_result=0;
     error="connection";
     if (!connected() || !EDGE_SERVER_URL[0] || !EDGE_API_TOKEN[0]) return false;
     std::string url=std::string(EDGE_SERVER_URL)+path;
@@ -150,6 +156,7 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if(EDGE_SERVER_CA_PEM[0]) config.cert_pem=EDGE_SERVER_CA_PEM;
     else config.crt_bundle_attach=esp_crt_bundle_attach;
     config.disable_auto_redirect=true;
+    stage="init";
     auto client=esp_http_client_init(&config);
     if (!client) { error="memory"; return false; }
     std::string authorization=std::string("Bearer ")+EDGE_API_TOKEN;
@@ -157,29 +164,48 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
     if (content_type) esp_http_client_set_header(client,"Content-Type",content_type);
     esp_http_client_set_method(client,count ? HTTP_METHOD_POST:HTTP_METHOD_GET);
     size_t total=0; for(size_t i=0;i<count;++i) total+=parts[i].size;
+    stage="open";
     esp_err_t opened=total<=65536 ? esp_http_client_open(client,total):ESP_ERR_INVALID_SIZE;
+    last_result=opened;
     bool ok=opened==ESP_OK;
     bool timed_out=opened==ESP_ERR_HTTP_CONNECTING || opened==ESP_ERR_HTTP_EAGAIN;
     int64_t deadline=esp_timer_get_time()+static_cast<int64_t>(timeout_ms)*1000;
+    if(ok) stage="write";
     for(size_t i=0;ok && i<count;++i) {
         size_t sent=0;
         while(sent<parts[i].size) {
-            if(esp_timer_get_time()>deadline) { timed_out=true; ok=false; break; }
-            int written=esp_http_client_write(client,reinterpret_cast<const char *>(parts[i].data+sent),parts[i].size-sent);
-            if(written<=0) { ok=false; break; }
+            if(esp_timer_get_time()>deadline) { timed_out=true; last_result=-ESP_ERR_HTTP_EAGAIN; ok=false; break; }
+            // Keep TLS records small. A manager enrollment body is about 10 KiB
+            // because it contains the 512-value embedding; writing it in one call
+            // can make the ESP32 crypto backend fail before any body bytes go out.
+            const size_t chunk=std::min<size_t>(parts[i].size-sent,1024);
+            int written=esp_http_client_write(client,reinterpret_cast<const char *>(parts[i].data+sent),chunk);
+            last_write=written;
+            if(written<=0) {
+                // A zero return from the TLS transport is a write wait timeout;
+                // keep it distinct from a certificate/handshake failure.
+                if(written==0) timed_out=true;
+                last_result=written; ok=false; break;
+            }
             sent+=written;
+            total_sent+=written;
         }
     }
     if(ok) {
+        stage="response_headers";
         int64_t expected=esp_http_client_fetch_headers(client);
         int status=esp_http_client_get_status_code(client);
+        response_status=status;
+        last_result=expected;
         if(expected<0) {
             timed_out=expected==-ESP_ERR_HTTP_EAGAIN;
             ok=false;
         } else if((status==200 || status==201) && static_cast<size_t>(expected)<=limit) {
             auto *buffer=static_cast<char *>(heap_caps_malloc(expected+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if(buffer) {
+                stage="response_body";
                 int received=esp_http_client_read_response(client,buffer,expected);
+                last_result=received;
                 ok=received==expected;
                 if(ok) { buffer[received]=0; *response=buffer; *size=received; error="none"; }
                 else free(buffer);
@@ -200,9 +226,21 @@ bool request_parts(const char *path,const BodyPart *parts,size_t count,const cha
         else if(url.rfind("https://",0)==0 &&
                 (tls_code || tls_flags || (tls_error>=ESP_ERR_MBEDTLS_CERT_PARTLY_OK &&
                  tls_error<=ESP_ERR_MBEDTLS_SSL_READ_FAILED))) error="tls";
-        ESP_LOGW(TAG,"Request %s failed (%s)",path,error.c_str());
+        ESP_LOGW(TAG,"Request %s failed (%s stage=%s bytes=%u/%u write=%d result=%" PRId64
+                 " http=%d tls=%d flags=0x%x elapsed_ms=%" PRId64 ")",path,error.c_str(),stage,
+                 static_cast<unsigned>(total_sent),static_cast<unsigned>(total),last_write,last_result,
+                 response_status,static_cast<int>(tls_error),static_cast<unsigned>(tls_flags),
+                 (esp_timer_get_time()-started)/1000);
     }
     esp_http_client_close(client); esp_http_client_cleanup(client);
+    return ok;
+}
+bool request_parts(const char *path,const BodyPart *parts,size_t count,const char *content_type,
+                   char **response,int *size,size_t limit,std::string &error,int timeout_ms=1500) {
+    if(!http_request_mutex) { error="memory"; return false; }
+    xSemaphoreTake(http_request_mutex,portMAX_DELAY);
+    const bool ok=request_parts_unlocked(path,parts,count,content_type,response,size,limit,error,timeout_ms);
+    xSemaphoreGive(http_request_mutex);
     return ok;
 }
 bool request(const char *path,const char *payload,char **response,int *size,size_t limit) {
@@ -213,7 +251,7 @@ bool request(const char *path,const char *payload,char **response,int *size,size
 bool manager_request(const char *path,const char *payload,char **response,int *size,size_t limit) {
     BodyPart part{reinterpret_cast<const uint8_t *>(payload),payload ? strlen(payload):0};
     std::string error;
-    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error,8000)) return true;
+    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error,30000)) return true;
     if(error!="auth" && error!="data" && error!="id_conflict" && error!="rate_limited") return false;
     // A definite HTTP rejection can be corrected; uncertain network failures keep the original operation.
     std::string body="{\"error\":\""+error+"\"}";
@@ -466,23 +504,28 @@ extern "C" void hybrid_recognition_start(void) {
     if (err!=ESP_OK) ESP_LOGE(TAG,"Default NVS init failed: %s",esp_err_to_name(err));
     state_mutex=xSemaphoreCreateMutex();
     gallery_mutex=xSemaphoreCreateMutex();
-    if (!state_mutex || !gallery_mutex) {
+    http_request_mutex=xSemaphoreCreateMutex();
+    if (!state_mutex || !gallery_mutex || !http_request_mutex) {
         if(state_mutex) vSemaphoreDelete(state_mutex);
         if(gallery_mutex) vSemaphoreDelete(gallery_mutex);
-        state_mutex=nullptr; gallery_mutex=nullptr;
+        if(http_request_mutex) vSemaphoreDelete(http_request_mutex);
+        state_mutex=nullptr; gallery_mutex=nullptr; http_request_mutex=nullptr;
         ESP_LOGE(TAG,"Unable to allocate state mutexes"); return;
     }
     queue=xQueueCreate(1,sizeof(Input));
     if (!queue || xTaskCreatePinnedToCore(worker,"hybrid",12288,nullptr,3,nullptr,0)!=pdPASS) {
         if(queue) vQueueDelete(queue);
-        queue=nullptr; vSemaphoreDelete(state_mutex); vSemaphoreDelete(gallery_mutex); state_mutex=nullptr; gallery_mutex=nullptr;
+        queue=nullptr; vSemaphoreDelete(state_mutex); vSemaphoreDelete(gallery_mutex); vSemaphoreDelete(http_request_mutex);
+        state_mutex=nullptr; gallery_mutex=nullptr; http_request_mutex=nullptr;
         ESP_LOGE(TAG,"Unable to start hybrid task");
     }
 }
 extern "C" void hybrid_recognition_submit(const float *embedding,int dimensions,bool no_face,
-                                          uint8_t *jpeg,size_t jpeg_size,int64_t captured,int64_t capture_ms) {
+                                          const char *quality_status,uint8_t *jpeg,size_t jpeg_size,
+                                          int64_t captured,int64_t capture_ms) {
     if(!queue) { free(jpeg); return; }
     Input input={}; input.no_face=no_face; input.captured=captured; input.capture_ms=capture_ms;
+    snprintf(input.quality_status,sizeof(input.quality_status),"%s",quality_status ? quality_status:"unavailable");
     input.jpeg=jpeg; input.jpeg_size=jpeg_size; input.valid=embedding && dimensions==512;
     float norm=0;
     if(input.valid) {

@@ -47,8 +47,14 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    to Attendance Mode remain ineligible. Network requests run outside that lock.
    The attendance viewer highlights a fresh Edge match on the preview. Local
    Manager authentication and enrollment show a scan state and a green success
-   cue when the Edge accepts a face. Enrollment then enables **Lưu nhân viên**;
-   the cue means the Edge accepted the face, not that the Server committed it.
+   cue when the Edge accepts a face. During enrollment, the page shows the
+   current Edge quality reason and prompts the operator to center the face,
+   look straight ahead, keep the head straight, and hold still in adequate light.
+   After the operator starts enrollment, Edge
+   automatically accepts the first fresh quality-approved frame; frames that
+   do not meet the capture checks are ignored. Attendance recognition also
+   remains automatic. Enrollment enables **Lưu nhân viên** only after the Edge
+   accepts a face; the cue does not mean the Server has committed it.
 4. `/v2/manager/change` takes those credentials plus a stable `operation_id`,
    `action`, `employee_id`, and `expected_version`. Create requires version zero,
    `name`, `role`, `model: MBF_S8_V1`, a newly captured normalized 512-value

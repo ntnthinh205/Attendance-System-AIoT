@@ -16,7 +16,7 @@ constexpr size_t MAX_GALLERY = sizeof(Header) + MAX_RECORDS * sizeof(Record);
 static_assert(MAX_GALLERY <= 128 * 1024);
 struct Input {
     float vector[512]; bool valid; bool no_face; int64_t captured, capture_ms;
-    uint32_t quality_generation; uint8_t *jpeg; size_t jpeg_size;
+    uint32_t quality_generation; char quality_status[24]; uint8_t *jpeg; size_t jpeg_size;
 };
 struct Result {
     std::string status="unavailable", id, name, revision, source="edge";

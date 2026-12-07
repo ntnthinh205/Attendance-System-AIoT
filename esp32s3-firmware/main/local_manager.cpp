@@ -4,6 +4,7 @@
 #include <string>
 #include "cJSON.h"
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
@@ -27,8 +28,9 @@ int64_t last_action=0, capture_after=0, attendance_after=0, proof_until=0;
 bool face_ready=false, operation_busy=false;
 hybrid_core::Result captured_face;
 float enrollment[512]={};
-cJSON *pending_change=nullptr;
+char *pending_change=nullptr;
 std::string message="", committed_revision, last_operation;
+std::string enrollment_quality_status="no_face";
 bool cache_applied=false;
 Request remote;
 ApplyGallery apply_gallery;
@@ -50,10 +52,17 @@ const char *mode_name() {
 }
 void clear_capture() {
     face_ready=false; captured_face=hybrid_core::Result(); memset(enrollment,0,sizeof(enrollment));
+    enrollment_quality_status="no_face";
 }
 void secure_zero(void *value,size_t size) {
     volatile unsigned char *bytes=static_cast<volatile unsigned char *>(value);
     while(size--) *bytes++=0;
+}
+void clear_pending_change() {
+    if(!pending_change) return;
+    secure_zero(pending_change,strlen(pending_change));
+    free(pending_change);
+    pending_change=nullptr;
 }
 void wipe_password(cJSON *object) {
     if(!cJSON_IsObject(object)) return;
@@ -66,7 +75,7 @@ void wipe_password(cJSON *object) {
 void close_mode(int64_t now,const char *reason) {
     current=Mode::attendance; attendance_after=now; capture_after=now;
     session_token.clear(); nonce.clear(); delete_proof.clear(); target_id.clear(); target_version=0;
-    clear_capture(); cJSON_Delete(pending_change); pending_change=nullptr;
+    clear_capture(); clear_pending_change();
     message=reason;
 }
 void expire(int64_t now) {
@@ -193,6 +202,8 @@ cJSON *state() {
     }
     cJSON_AddStringToObject(body,"message",message.c_str());
     cJSON_AddBoolToObject(body,"face_ready",face_ready);
+    if(current==Mode::enrolling)
+        cJSON_AddStringToObject(body,"capture_quality_status",enrollment_quality_status.c_str());
     cJSON_AddBoolToObject(body,"busy",operation_busy);
     cJSON_AddBoolToObject(body,"retry_pending",pending_change!=nullptr);
     cJSON_AddStringToObject(body,"operation_id",last_operation.c_str());
@@ -205,11 +216,34 @@ cJSON *state() {
     return body;
 }
 cJSON *call(const char *path,cJSON *body) {
-    char *payload=body ? cJSON_PrintUnformatted(body):nullptr;
+    const bool is_change=path && !strcmp(path,"/v2/manager/change");
+    bool owns_payload=false;
+    char *payload=nullptr;
+    if(is_change && !body) {
+        payload=pending_change;
+    } else if(body) {
+        const size_t capacity=is_change ? 32768 : 4096;
+        payload=static_cast<char *>(heap_caps_malloc(capacity,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+        if(payload && !cJSON_PrintPreallocated(body,payload,capacity,false)) {
+            secure_zero(payload,capacity); free(payload); payload=nullptr;
+        }
+        if(payload) {
+            owns_payload=true;
+            if(is_change) {
+                clear_pending_change();
+                pending_change=payload;
+                owns_payload=false;
+            }
+        }
+    }
+    // Keep the retry body in PSRAM, then release its cJSON tree before TLS allocates buffers.
+    wipe_password(body); cJSON_Delete(body);
     char *response=nullptr; int length=0;
     bool ok=payload && remote(path,payload,&response,&length,16384);
-    if(payload) secure_zero(payload,strlen(payload));
-    free(payload); wipe_password(body); cJSON_Delete(body);
+    if(payload && owns_payload) {
+        secure_zero(payload,strlen(payload));
+        free(payload);
+    }
     cJSON *parsed=ok ? cJSON_ParseWithLength(response,length):nullptr; free(response);
     return parsed;
 }
@@ -374,10 +408,10 @@ esp_err_t command(httpd_req_t *request) {
             for(float value:enrollment) cJSON_AddItemToArray(vector,cJSON_CreateNumber(value));
             cJSON_AddItemToObject(payload,"embedding",vector);
         }
-        pending_change=cJSON_Duplicate(payload,true); path="/v2/manager/change";
+        path="/v2/manager/change";
     } else if(action=="retry") {
         if(!pending_change) { xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"No pending operation to retry"); }
-        payload=cJSON_Duplicate(pending_change,true); path="/v2/manager/change";
+        path="/v2/manager/change";
     } else if(!applying) {
         xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Unknown local command","400 Bad Request");
     }
@@ -419,7 +453,7 @@ esp_err_t command(httpd_req_t *request) {
         }
     } else if(rejected) {
         if(path && !strcmp(path,"/v2/manager/change")) {
-            cJSON_Delete(pending_change); pending_change=nullptr;
+            clear_pending_change();
         }
         if(action=="password_redeem" && !strcmp(rejected,"rate_limited")) {
             close_mode(now,"Quá nhiều lần đăng nhập sai. Chờ 5 phút rồi thử lại.");
@@ -440,7 +474,7 @@ esp_err_t command(httpd_req_t *request) {
         if(token || proof) { current=Mode::manager; clear_capture(); nonce.clear(); message.clear(); }
     } else if(committed) {
         committed_revision=expected_revision; cache_applied=applied; current=Mode::manager;
-        cJSON_Delete(pending_change); pending_change=nullptr; clear_capture(); delete_proof.clear();
+        clear_pending_change(); clear_capture(); delete_proof.clear();
         message=applied ? "Đã lưu và cập nhật thiết bị.":"Máy chủ đã lưu. Thiết bị chưa cập nhật.";
     }
     if((reply && !rejected) || applied) last_action=now;
@@ -472,6 +506,7 @@ FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_
     locked=true;
     expire(now);
     paused_=current!=Mode::attendance || input.captured<=attendance_after;
+    if(current==Mode::enrolling) enrollment_quality_status=input.quality_status;
     if(!operation_busy && !face_ready && input.valid && input.captured>capture_after && now-input.captured<3000000) {
         if((current==Mode::authenticating || current==Mode::reauthenticating) && !nonce.empty() &&
            result.status=="matched" && result.manager) { captured_face=result; face_ready=true; }

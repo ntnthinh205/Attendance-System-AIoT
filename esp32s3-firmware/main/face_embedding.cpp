@@ -64,7 +64,7 @@ void worker(void *)
         if (quality.accepted && !feat) { quality.accepted=false; quality.status="embedding_failed"; }
         if (!feat) { free(frame.jpeg); frame.jpeg=nullptr; frame.len=0; }
         hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0,
-                                  faces.empty(),frame.jpeg,frame.len,frame.captured,frame.capture_ms);
+                                  faces.empty(),quality.status,frame.jpeg,frame.len,frame.captured,frame.capture_ms);
         // Keep the JSON record atomic relative to camera JPEG records.
         flockfile(stdout);
         printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d",

@@ -22,7 +22,8 @@ def capture(page, name):
 def local_workflow(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740}, locale='vi-VN')
     origin = 'http://edge.review'
-    board = {'mode': 'attendance', 'message': '', 'face_ready': False}
+    board = {'mode': 'attendance', 'message': '', 'face_ready': False,
+             'capture_quality_status': 'no_face'}
     employee = {'employee_id': 'NV-101', 'name': 'Lê Minh An', 'role': 'employee', 'version': 7}
     roster = [employee]
     changes = []
@@ -66,7 +67,8 @@ def local_workflow(browser):
         elif action == 'list':
             extra['employees'] = roster
         elif action == 'enroll':
-            board.update(mode='enrolling', face_ready=False, message='')
+            board.update(mode='enrolling', face_ready=False,
+                         capture_quality_status='too_far', message='')
         elif action == 'change':
             changes.append(fields)
             if fields['kind'] == 'update':
@@ -123,7 +125,9 @@ def local_workflow(browser):
     page.locator('#username').fill('gia-han')
     page.locator('#password').fill('ChiLaMatKhauMau123')
     page.locator('#capture').click()
-    expect(page.locator('#capture-state')).to_contain_text('Đưa một khuôn mặt')
+    expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
+    expect(page.locator('#save')).to_be_hidden()
+    expect(page.locator('#capture-face')).to_have_count(0)
     board['face_ready'] = True
     expect(page.locator('#save')).to_be_visible()
     capture(page, 'thiet-bi-04-them')
@@ -142,7 +146,7 @@ def local_workflow(browser):
     expect(page.locator('#account-fields')).to_be_hidden()
     expect(page.locator('#employee-id')).to_have_value('NV-101')
     page.locator('#capture').click()
-    expect(page.locator('#capture-state')).to_contain_text('Đưa một khuôn mặt')
+    expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
     board['face_ready'] = True
     page.locator('#save').click()
     expect(page.locator('#message')).to_contain_text('Dữ liệu bị trùng')

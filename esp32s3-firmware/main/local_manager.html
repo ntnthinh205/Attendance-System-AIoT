@@ -89,7 +89,7 @@ li small{display:block;color:var(--muted);font-size:.875rem}
         <p id="password-min">Ít nhất 10 ký tự.</p>
       </div>
       <p id="capture-state" role="status"></p>
-      <button id="capture" class="primary" type="button">Chụp khuôn mặt</button>
+      <button id="capture" class="primary" type="button">Bắt đầu quét khuôn mặt</button>
       <button id="save" class="primary" type="submit" hidden>Lưu nhân viên</button>
       <button id="cancel" class="primary secondary" type="button">Quay lại danh sách</button>
     </form>
@@ -108,6 +108,21 @@ const usbPreviewUrl = window.managerUsbStreamUrl ||
   (fromViewer ? new URL('/stream', viewer.origin).href : '');
 let state = {mode:'connecting'}, editing = null, editorOpen = false, deletion = null;
 let locked = false, revision = 0, feedback = '', readyWas = false;
+const captureGuidance = {
+  no_face:'Đưa một khuôn mặt vào giữa khung hình.',
+  multiple_faces:'Chỉ để một người đứng trước camera.',
+  too_far:'Đưa mặt lại gần camera hơn.',
+  cropped:'Lùi nhẹ để thấy trọn khuôn mặt trong khung.',
+  low_confidence:'Camera chưa thấy rõ mặt. Nhìn thẳng và tăng ánh sáng.',
+  tilted:'Giữ đầu thẳng, không nghiêng sang vai.',
+  turned:'Nhìn thẳng vào camera, không quay mặt sang bên.',
+  pitch:'Đưa camera ngang tầm mắt, không cúi hoặc ngửa mặt.',
+  blurred:'Giữ yên khuôn mặt và kiểm tra camera lấy nét.',
+  exposure:'Điều chỉnh ánh sáng, tránh quá tối hoặc ngược sáng.',
+  invalid_landmarks:'Để camera thấy rõ mắt, mũi và miệng; nhìn thẳng vào camera.',
+  invalid_pixels:'Ảnh camera không hợp lệ. Hãy thử lại.',
+  embedding_failed:'Chưa tạo được mẫu khuôn mặt. Giữ mặt yên và thử lại.'
+};
 
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
@@ -129,6 +144,8 @@ function render() {
   const pendingGallery = state.committed_revision && !state.cache_applied;
   const waiting = locked || state.busy;
   const seconds = state.idle_seconds_left || 0;
+  const captureHint = captureGuidance[state.capture_quality_status] ||
+    'Căn mặt vào giữa khung, nhìn thẳng vào camera và giữ đầu thẳng. Đảm bảo đủ sáng.';
 
   $('expiry').hidden = !seconds;
   text('expiry', seconds ? `Còn ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}` : '');
@@ -153,7 +170,7 @@ function render() {
   faceFeedback.hidden = !showCamera || !usbPreviewUrl;
   text('face-feedback', face_ready ?
     (mode === 'enrolling' ? '✓ Đã nhận khuôn mặt — có thể lưu nhân viên' : '✓ Đã nhận diện khuôn mặt Quản lý') :
-    (mode === 'enrolling' ? 'Đang tìm khuôn mặt…' : 'Đang quét khuôn mặt Quản lý…'));
+    (mode === 'enrolling' ? captureHint : 'Đang quét khuôn mặt Quản lý…'));
   if (!showCamera) {
     clearPreview();
   } else if (usbPreviewUrl) {
@@ -187,7 +204,7 @@ function render() {
   $('retry').hidden = !managing || !retry_pending;
   $('apply').hidden = !managing || !pendingGallery || retry_pending;
   $('retry').disabled = $('apply').disabled = $('exit').disabled = waiting;
-  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã nhận khuôn mặt. Bấm “Lưu nhân viên” để hoàn tất.' : 'Đang tìm khuôn mặt. Đưa một khuôn mặt vào khung hình, nhìn thẳng và đủ sáng.') : '');
+  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã nhận khuôn mặt. Bấm “Lưu nhân viên” để hoàn tất.' : `${captureHint} Thiết bị sẽ tự nhận ngay khi khuôn mặt đạt yêu cầu.`) : '');
   const notice = waiting ? 'Đang xử lý…' : (retry_pending ? 'Chưa xác nhận được thay đổi. Hãy gửi lại.' : feedback || (
     pendingGallery ? 'Máy chủ đã lưu. Thiết bị chưa cập nhật.' :
     mode === 'connecting' ? 'Đang kết nối thiết bị…' : managing || verifying ? 'Đã tạm dừng điểm danh.' : ''));

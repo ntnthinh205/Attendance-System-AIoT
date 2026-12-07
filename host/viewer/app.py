@@ -120,7 +120,10 @@ def main():
                                 state.update(face=face, face_received=time.monotonic(), face_sequence=state['face_sequence']+1)
                                 changed.notify_all()
                             continue
-                        if b'face_ai:' in line or b'camera_stream:' in line or b'Guru Meditation' in line or b'hybrid:' in line:
+                        if (b'face_ai:' in line or b'camera_stream:' in line or b'Guru Meditation' in line
+                                or b'hybrid:' in line or b'esp-tls' in line or b'transport_base:' in line
+                                or b'transport:' in line or b'mbedtls:' in line or b'HTTP_CLIENT:' in line
+                                or b'psa_crypto_driver' in line or b'esp-aes:' in line):
                             print(line.decode(errors='replace'), flush=True)
                         if not line.startswith(b'@CAMERA:'):
                             continue
