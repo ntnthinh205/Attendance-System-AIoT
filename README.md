@@ -49,6 +49,8 @@ USB, tìm cổng và thay `/dev/ttyACM0` bằng cổng vừa tìm được.
 Trong [trình xem camera](http://127.0.0.1:8765/), chọn **Mở điều khiển tại chỗ**
 → **Mở chế độ quản lý**. Canh mặt theo hình trực tiếp và bấm **Xác thực khuôn mặt**
 khi nút sáng. Bấm **Thoát về điểm danh** để trở lại trình xem trong cùng thẻ.
+Khi cần xem chỉ số AI an toàn, mở `http://127.0.0.1:8765/?debug=1`.
+Khung này hiện thời gian inference, số chiều và norm L2; không hiển thị vector khuôn mặt.
 [Kiểm tra lần chạy đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
 
 **Chỉ thử giao diện Quản lý.** Dừng trình xem thường trước khi chạy lệnh sau.

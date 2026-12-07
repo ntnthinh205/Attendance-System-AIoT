@@ -27,6 +27,9 @@ p{margin:0;color:var(--muted)}
 #device{display:inline-block;margin-top:10px;border-radius:10px;padding:6px 10px;background:var(--soft);color:var(--ink);font-weight:650}
 #device[data-tone="warning"]{background:#fff0d6;color:#815216}
 #device[data-tone="error"]{background:#fae8ec;color:#a63045}
+#ai-debug{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#f7fbf9;color:var(--muted);font-size:.9rem}
+#ai-debug summary{color:var(--ink);font-weight:650;cursor:pointer}
+#ai-debug-data{margin:8px 0 0;white-space:pre-wrap;font:inherit;font-variant-numeric:tabular-nums}
 #manage{display:block;color:var(--accent);font-weight:700;margin-top:12px;padding:10px 0;min-height:44px}
 #manage:focus-visible{outline:3px solid #18785f;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.preview.success-pulse{animation:none}}
@@ -56,10 +59,16 @@ p{margin:0;color:var(--muted)}
       <p id="device" hidden></p>
     </div>
   </section>
+  <details id="ai-debug" hidden>
+    <summary>Debug AI · chỉ số an toàn</summary>
+    <pre id="ai-debug-data">Đang chờ dữ liệu từ Edge…</pre>
+  </details>
   <a id="manage" referrerpolicy="origin" hidden>Mở điều khiển tại chỗ</a>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const debugEnabled = new URLSearchParams(location.search).get('debug') === '1';
+if (debugEnabled) $('ai-debug').hidden = false;
 const overlay=document.querySelector('#boxes');
 const svgNS='http://www.w3.org/2000/svg';
 function drawBoxes(f,stale){
@@ -95,12 +104,31 @@ function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
 
+function updateAiDebug(face, stale) {
+  if (!debugEnabled) return;
+  if (stale || !face) {
+    text('ai-debug-data', 'Chưa có chỉ số mới từ Edge.');
+    return;
+  }
+  const number = (value, digits=1) => Number.isFinite(value) ? value.toFixed(digits) : '—';
+  const dims = Number.isInteger(face.dimensions) ? face.dimensions : 0;
+  const norm = Number.isFinite(face.embedding_norm) ? number(face.embedding_norm, 4) : 'chưa tạo';
+  const quality = face.quality?.status || 'không rõ';
+  text('ai-debug-data', [
+    `Model: ${face.model === 'MBF_S8_V1' ? face.model : 'không rõ'}`,
+    `Số mặt: ${Number.isInteger(face.faces) ? face.faces : 0} · chất lượng: ${quality}`,
+    `Detection: ${number(face.detect_ms)} ms · embedding: ${number(face.embedding_ms)} ms`,
+    `Vector: ${dims} chiều · norm L2: ${norm}`
+  ].join('\n'));
+}
+
 function update(s) {
   const cameraOffline = Boolean(s.error || s.age == null || s.age > 2);
   const stale = cameraOffline || s.face_age == null || s.face_age > 2;
   const face = s.face;
   const recognition = s.recognition;
   const device = s.device;
+  updateAiDebug(face, stale);
   const paused = (!stale && recognition?.event_status === 'manager_mode_paused') ||
     (device?.mode && !['attendance','unavailable'].includes(device.mode));
   const eligible = !stale && !paused && face?.quality?.accepted && recognition?.source === 'edge';

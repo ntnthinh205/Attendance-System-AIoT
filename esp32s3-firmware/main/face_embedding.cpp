@@ -69,6 +69,8 @@ void worker(void *)
         flockfile(stdout);
         printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d",
                (unsigned)faces.size(), (detected-start)/1000., (finished-detected)/1000., feat ? feat->get_size() : 0);
+        printf(",\"embedding_norm\":");
+        if (feat) printf("%.5f", std::sqrt(norm2)); else printf("null");
         printf(",\"image_width\":%u,\"image_height\":%u,\"boxes\":[", frame.width, frame.height);
         bool first = true;
         for (const auto &face : faces) {
