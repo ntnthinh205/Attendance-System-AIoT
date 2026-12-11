@@ -1,4 +1,5 @@
 #include "local_manager.h"
+#include "edge_settings.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -18,7 +19,7 @@ extern const uint8_t page_end[] asm("_binary_local_manager_html_end");
 namespace local_manager {
 namespace {
 constexpr int64_t AUTH_CHALLENGE_US=120000000;
-constexpr int64_t MANAGER_IDLE_US=600000000;
+constexpr int64_t MANAGER_IDLE_US=EDGE_CUSTOM_MODEL ? 180000000 : 600000000;
 enum class Mode { attendance, authenticating, manager, enrolling, reauthenticating };
 SemaphoreHandle_t mutex;
 Mode current=Mode::attendance;
@@ -287,6 +288,7 @@ esp_err_t status(httpd_req_t *request) {
 }
 esp_err_t command(httpd_req_t *request) {
     if(!valid_host(request) || !same_origin(request)) return error(request,"Local same-origin request required","403 Forbidden");
+    if(EDGE_MODEL_EVALUATION) return error(request,"Bản đánh giá mô hình chỉ chạy xem trước.","503 Service Unavailable");
     if(!request->content_len || request->content_len>4096) return error(request,"Invalid body size","413 Payload Too Large");
     char buffer[4097]; size_t received=0;
     while(received<request->content_len) {
@@ -403,7 +405,7 @@ esp_err_t command(httpd_req_t *request) {
                 auto *value=cJSON_GetObjectItemCaseSensitive(input,key);
                 if(value) cJSON_AddItemToObject(payload,key,cJSON_Duplicate(value,true));
             }
-            cJSON_AddStringToObject(payload,"model","MBF_S8_V1");
+            cJSON_AddStringToObject(payload,"model",EDGE_FACE_MODEL);
             auto *vector=cJSON_CreateArray();
             for(float value:enrollment) cJSON_AddItemToArray(vector,cJSON_CreateNumber(value));
             cJSON_AddItemToObject(payload,"embedding",vector);

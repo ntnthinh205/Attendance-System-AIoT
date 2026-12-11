@@ -4,6 +4,7 @@ import json
 import math
 import struct
 from .database import FaceDatabase, normalized
+from .model import LEGACY_MODEL, valid_model_id
 
 HEADER = struct.Struct('<8s64sffI')
 RECORD = struct.Struct('<64s320s512f')
@@ -46,8 +47,10 @@ def gallery(database, threshold=0.5, margin=0.05):
     return binary, trimmed, revision
 
 
-def canonical_snapshot(people, threshold=0.5, margin=0.05):
-    """V3 includes authority/template versions and roles, sourced only from PostgreSQL."""
+def canonical_snapshot(people, threshold=0.5, margin=0.05, *, model=LEGACY_MODEL):
+    """Custom snapshots bind the packed records and policy to the model version."""
+    if not valid_model_id(model):
+        raise ValueError('Invalid model version')
     if not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
         raise ValueError('Invalid threshold/margin')
     if not 1 <= len(people) <= 50:
@@ -68,25 +71,34 @@ def canonical_snapshot(people, threshold=0.5, margin=0.05):
         records.append(CANONICAL_RECORD.pack(identity, name, person['version'], person['template_version'],
                                             int(person['role'] == 'manager'), *vector))
         members[person['employee_id']] = {key: person[key] for key in ('name', 'role', 'version', 'template_version')}
-    raw = b''.join(records)
+        if model != LEGACY_MODEL:
+            members[person['employee_id']]['model'] = model
+    tag = b'' if model == LEGACY_MODEL else model.encode('ascii') + b'\0'
+    raw = b''.join(records) + tag
     revision = hashlib.sha256(struct.pack('<ffI', threshold, margin, len(records)) + raw).hexdigest()
-    binary = HEADER.pack(b'MBF512V3', revision.encode(), threshold, margin, len(records)) + raw
+    binary = HEADER.pack(b'FACE5124' if tag else b'MBF512V3', revision.encode(), threshold, margin, len(records)) + raw
     if len(binary) > 128 * 1024:
         raise ValueError('Canonical gallery exceeds 128 KiB')
     return binary, members, revision
 
 
-def validate_canonical_snapshot(binary):
+def validate_canonical_snapshot(binary, *, model=LEGACY_MODEL, require_manager=False):
     if not HEADER.size <= len(binary) <= 128 * 1024:
         raise ValueError('Invalid canonical snapshot size')
     magic, revision, threshold, margin, count = HEADER.unpack_from(binary)
-    if magic != b'MBF512V3' or count > 50 or len(binary) != HEADER.size + count * CANONICAL_RECORD.size:
+    if not valid_model_id(model):
+        raise ValueError('Invalid model version')
+    tag = b'' if model == LEGACY_MODEL else model.encode('ascii') + b'\0'
+    if (magic != (b'FACE5124' if tag else b'MBF512V3') or count > 50 or
+            len(binary) != HEADER.size + count * CANONICAL_RECORD.size + len(tag) or
+            (tag and (not count or not binary.endswith(tag)))):
         raise ValueError('Incompatible or partial canonical snapshot')
     if not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
         raise ValueError('Invalid snapshot matching policy')
     if revision != hashlib.sha256(binary[72:]).hexdigest().encode():
         raise ValueError('Snapshot checksum mismatch')
     identities = set()
+    has_manager = False
     for index in range(count):
         offset = HEADER.size + index * CANONICAL_RECORD.size
         identity, name, version, template_version, role, *vector = CANONICAL_RECORD.unpack_from(binary, offset)
@@ -101,4 +113,7 @@ def validate_canonical_snapshot(binary):
         if any(not math.isfinite(value) for value in vector) or not .9 <= sum(value * value for value in vector) <= 1.1:
             raise ValueError('Invalid snapshot vector')
         identities.add(identity)
+        has_manager |= role == 1
+    if require_manager and not has_manager:
+        raise ValueError('Custom attendance requires a canonical gallery with a Manager face')
     return threshold, margin

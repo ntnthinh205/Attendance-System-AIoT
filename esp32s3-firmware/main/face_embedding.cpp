@@ -2,9 +2,11 @@
 #include "hybrid_recognition.h"
 #include "local_manager.h"
 #include "face_quality_settings.h"
+#include "edge_settings.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <sys/time.h>
 #include "human_face_detect.hpp"
 #include "human_face_recognition.hpp"
@@ -16,14 +18,39 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#if EDGE_CUSTOM_MODEL
+extern const char configured_face_start[] asm("_binary_configured_face_espdl_start");
+#endif
+
 namespace {
 struct Frame { uint8_t *jpeg; size_t len; uint16_t width; uint16_t height; int64_t captured, capture_ms; };
 QueueHandle_t queue = nullptr;
 void worker(void *)
 {
     HumanFaceDetect detector(HumanFaceDetect::MSRMNP_S8_V1, false);
+#if EDGE_CUSTOM_MODEL
+    dl::Model model(configured_face_start, fbs::MODEL_LOCATION_IN_FLASH_RODATA, 0,
+                    dl::MEMORY_MANAGER_GREEDY, nullptr, false);
+    auto *input = model.get_inputs().size() == 1 ? model.get_inputs().begin()->second : nullptr;
+    auto *output = model.get_outputs().size() == 1 ? model.get_outputs().begin()->second : nullptr;
+    const bool ready = input && output && input->dtype == dl::DATA_TYPE_INT8 && output->dtype == dl::DATA_TYPE_INT8 &&
+                       input->shape == std::vector<int>{1, 112, 112, 3} && output->shape == std::vector<int>{1, 512};
+    std::unique_ptr<dl::image::FeatImagePreprocessor> preprocess;
+    std::unique_ptr<dl::feat::FeatPostprocessor> postprocess;
+    if (ready) {
+        model.minimize();
+        preprocess.reset(new dl::image::FeatImagePreprocessor(
+            &model, {127.5, 127.5, 127.5}, {127.5, 127.5, 127.5}, true));
+        postprocess.reset(new dl::feat::FeatPostprocessor(&model));
+    } else {
+        ESP_LOGE("face_ai", "Configured face model could not initialize with the required INT8 tensors");
+    }
+#else
     HumanFaceFeat model(HumanFaceFeat::MBF_S8_V1, false);
-    ESP_LOGI("face_ai", "MBF_S8_V1 READY dimensions=%d free_psram=%u", model.get_feat_len(),
+    const bool ready = model.get_feat_len() == 512;
+#endif
+    ESP_LOGI("face_ai", "%s %s dimensions=%d evaluation=%d free_psram=%u", EDGE_FACE_MODEL,
+             ready ? "READY" : "UNAVAILABLE", ready ? 512 : 0, EDGE_MODEL_EVALUATION,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     auto *rgb = static_cast<uint8_t *>(heap_caps_malloc(320 * 240 * 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!rgb) {
@@ -52,7 +79,15 @@ void worker(void *)
                                            face.score, frame.width, frame.height, FACE_QUALITY_CONFIG);
             quality=face_quality::evaluate_pixels(quality,rgb,size_t(frame.width)*frame.height*3,
                                                    frame.width,frame.height,face.box.data(),FACE_QUALITY_CONFIG);
-            if (quality.accepted) feat=model.run(img, face.keypoint);
+            if (quality.accepted && ready) {
+#if EDGE_CUSTOM_MODEL
+                preprocess->preprocess(img, face.keypoint);
+                model.run();
+                feat=postprocess->postprocess();
+#else
+                feat=model.run(img, face.keypoint);
+#endif
+            }
         }
         const int64_t finished = esp_timer_get_time();
         float norm2 = 0;
@@ -67,8 +102,8 @@ void worker(void *)
                                   faces.empty(),quality.status,frame.jpeg,frame.len,frame.captured,frame.capture_ms);
         // Keep the JSON record atomic relative to camera JPEG records.
         flockfile(stdout);
-        printf("\n@FACE:{\"model\":\"MBF_S8_V1\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d",
-               (unsigned)faces.size(), (detected-start)/1000., (finished-detected)/1000., feat ? feat->get_size() : 0);
+        printf("\n@FACE:{\"model\":\"%s\",\"faces\":%u,\"detect_ms\":%.1f,\"embedding_ms\":%.1f,\"dimensions\":%d",
+               EDGE_FACE_MODEL, (unsigned)faces.size(), (detected-start)/1000., (finished-detected)/1000., feat ? feat->get_size() : 0);
         printf(",\"embedding_norm\":");
         if (feat) printf("%.5f", std::sqrt(norm2)); else printf("null");
         printf(",\"image_width\":%u,\"image_height\":%u,\"boxes\":[", frame.width, frame.height);

@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from host.gallery.database import FaceDatabase
 from host.gallery.snapshot import gallery
+from host.gallery.model import LEGACY_MODEL, valid_model_id
 from host.paths import PRIVATE_MEDIA_ROOT
 from .detections import store_detection
 from .gallery import publish_gallery
@@ -29,7 +30,7 @@ from .storage import check_storage, store_event
 
 
 def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
-               device_id=None, media_root=PRIVATE_MEDIA_ROOT):
+               device_id=None, media_root=PRIVATE_MEDIA_ROOT, model=LEGACY_MODEL):
     """Application factory; importing this module never opens the production database."""
     if not isinstance(token, str) or not token or not token.isascii() or any(ord(c)<33 or ord(c)>126 for c in token):
         raise ValueError('A non-empty ASCII API token is required')
@@ -39,7 +40,7 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
         raise ValueError('DATABASE_URL is required; migrate the web database before starting the server')
     # Check policy at startup even when the gallery is empty.
     import math
-    if not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
+    if not valid_model_id(model) or not math.isfinite(threshold) or not -1 <= threshold <= 1 or not math.isfinite(margin) or not 0 <= margin <= 2:
         raise ValueError('Invalid threshold/margin')
 
     @asynccontextmanager
@@ -110,16 +111,16 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.post('/v2/manager/challenge', dependencies=secure, tags=['Local Manager'])
     def manager_challenge(data: ManagerChallenge, request: Request):
         origin = 'http://' + request.client.host if request.client else ''
-        return manager.challenge(data, database_url, device_id, origin)
+        return manager.challenge(data, database_url, device_id, origin, model=model)
 
     @app.post('/v2/manager/authenticate', dependencies=secure, tags=['Local Manager'])
     def manager_authenticate(data: ManagerAuthentication):
-        return manager.authenticate(data, database_url, device_id)
+        return manager.authenticate(data, database_url, device_id, model=model)
 
     @app.options('/v2/manager/password-authenticate', tags=['Local Manager'])
     def manager_password_preflight(request: Request, device_id: str):
         origin = request.headers.get('origin', '')
-        if not manager.password_origin_allowed(database_url, device_id, origin):
+        if model != LEGACY_MODEL or not manager.password_origin_allowed(database_url, device_id, origin):
             return Response(status_code=403)
         return Response(status_code=204, headers={
             'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST',
@@ -129,7 +130,7 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.post('/v2/manager/password-authenticate', tags=['Local Manager'])
     def manager_password_authenticate(data: ManagerPasswordAuthentication, request: Request):
         origin = request.headers.get('origin', '')
-        allowed = manager.password_origin_allowed(database_url, data.device_id, origin)
+        allowed = model == LEGACY_MODEL and manager.password_origin_allowed(database_url, data.device_id, origin)
         if not allowed:
             return JSONResponse({'error': 'Local Manager challenge origin is invalid'}, status_code=403)
         headers = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': 'no-store'}
@@ -140,19 +141,21 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
 
     @app.post('/v2/manager/password-redeem', dependencies=secure, tags=['Local Manager'])
     def manager_password_redeem(data: ManagerPasswordRedeem):
+        if model != LEGACY_MODEL:
+            raise HTTPException(403, 'Authenticate with a face from the configured model')
         return manager.redeem_password_grant(data, database_url, device_id)
 
     @app.post('/v2/manager/employees', dependencies=secure, tags=['Local Manager'])
     def manager_employees(data: ManagerRequest):
-        return manager.employees(data, database_url, device_id)
+        return manager.employees(data, database_url, device_id, model=model)
 
     @app.post('/v2/manager/change', dependencies=secure, tags=['Local Manager'])
     def manager_change(data: EmployeeChange):
-        return manager.change_employee(data, database_url, device_id, token_digest, threshold, margin)
+        return manager.change_employee(data, database_url, device_id, token_digest, threshold, margin, model=model)
 
     @app.post('/v2/manager/logout', dependencies=secure, tags=['Local Manager'])
     def manager_logout(data: ManagerRequest):
-        return manager.logout(data, database_url, device_id)
+        return manager.logout(data, database_url, device_id, model=model)
 
     @app.get('/v1/time', dependencies=secure, tags=['Service'])
     def device_time():
@@ -161,7 +164,7 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.get('/v2/gallery', dependencies=secure, response_class=Response, tags=['Recognition'])
     def canonical_gallery():
         try:
-            binary, _ = publish_gallery(database_url, threshold, margin)
+            binary, _ = publish_gallery(database_url, threshold, margin, model=model)
             return Response(binary, media_type='application/octet-stream')
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(503, 'Canonical gallery is not ready; initialize Employee/Face Data') from exc
@@ -171,6 +174,8 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.get('/v1/gallery', dependencies=secure, tags=['Recognition'],
              response_class=Response, responses={200:{'content':{'application/octet-stream':{}}}})
     def get_gallery():
+        if model != LEGACY_MODEL:
+            raise HTTPException(409, 'The configured model requires a canonical gallery')
         try:
             binary, _, _=gallery(FaceDatabase(database_path), threshold, margin)
             return Response(binary, media_type='application/octet-stream', headers={'Cache-Control':'no-store'})

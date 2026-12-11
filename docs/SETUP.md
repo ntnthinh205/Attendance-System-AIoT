@@ -204,7 +204,51 @@ Lệnh biên dịch gọi `esp32s3-firmware/tools/prepare_hybrid.py` để tạo
 và thư viện nhúng từ `gallery_snapshot.bin` trong thư mục dự án firmware.
 Tệp này được xuất từ PostgreSQL bằng `export_gallery`. Khi tệp bị thiếu,
 hỏng hoặc không tương thích, lệnh biên dịch sẽ báo lỗi để bạn kiểm tra lại
-thư viện đã xuất.
+thư viện đã xuất khi bật nhận diện điểm danh.
+
+#### Switch the face embedding model
+
+Edit [face_model.json](../esp32s3-firmware/face_model.json). Set `artifact` to the
+ESP32-S3 EDL2 file, relative to that configuration file, and copy its SHA-256
+from the training run's `model.json`. The hash determines the model version.
+Set `threshold` and `margin` using validation captures for that model.
+Supported artifacts use the existing aligned BGR input (INT8 112×112×3) and
+INT8 512-value output. Set `artifact` to `null` to select the bundled
+`MBF_S8_V1` and its existing policy from `edge_config.json`.
+
+The checked-in profile defaults to the bundled model. To try a local training
+run, select its artifact and set `evaluation_only: true`. In this mode the
+firmware runs detection and embedding on the board and
+shows camera diagnostics. It keeps attendance and Manager actions disabled
+and can still upload previously queued events. The server continues serving
+the bundled model's gallery in evaluation mode.
+
+```bash
+./run-local.sh firmware -B build-model-evaluation build
+./run-local.sh firmware -B build-model-evaluation -p /dev/ttyACM0 app-flash
+```
+
+Use `app-flash` for a board already running the project's partition layout.
+Drain all pending events before rebooting, as described below. When the
+board boots, the serial log shows the selected model version and tensor
+readiness. Keep this local build private because it contains the device's
+existing private configuration.
+
+Apply the Django migration before starting the updated API or provisioning
+custom templates. For attendance cutover, verify the new model on the board and provision a
+complete canonical roster of fresh templates for that model, including a
+face-authenticated Manager. This evaluation build cannot migrate the existing
+roster or turn existing embeddings into new ones. Archive the previous
+templates and retain Employee IDs and attendance history. Once compatible
+templates are available and board validation is complete, set
+`evaluation_only` to `false`, run `export_gallery`, and rebuild.
+Restart the API at cutover so it uses the same configuration. The export and
+build reject incompatible galleries and the device also checks model version,
+policy, and checksum before using a cache.
+
+The model selection covers U001/F01 and gallery/Manager compatibility under
+U002/U007, C02, C04–C05, C10–C12 and N16. The ESP32-S3 acceptance measurements
+under C01/C18, N01/N04/N06/N07, AT02 and AT05 require hardware.
 
 Khi cần nạp, kết nối thiết bị và tìm cổng bằng
 `.venv/bin/python -m serial.tools.list_ports`. Thay `/dev/ttyACM0` trong lệnh

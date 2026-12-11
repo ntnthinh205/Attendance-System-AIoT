@@ -7,6 +7,7 @@ import ipaddress
 import secrets
 from pathlib import Path
 from host.gallery.database import QUALITY_MESSAGES
+from host.gallery.model import valid_model_id
 from host.paths import FACES_PATH
 from collections import deque
 import threading
@@ -112,7 +113,7 @@ def main():
                         if line.startswith(b'@FACE:'):
                             try:
                                 face = json.loads(line[6:])
-                                if not isinstance(face, dict) or face.get('model') != 'MBF_S8_V1':
+                                if not isinstance(face, dict) or not valid_model_id(face.get('model')):
                                     continue
                                 if face.get('dimensions') not in (0, 512):
                                     continue

@@ -8,11 +8,13 @@ import struct
 import ssl
 from urllib.parse import urlsplit
 from host.gallery.snapshot import validate_canonical_snapshot
+from host.gallery.model import LEGACY_MODEL, read_model
 
 p = argparse.ArgumentParser()
 p.add_argument('--config', required=True)
 p.add_argument('--output', required=True)
 p.add_argument('--quality', required=True)
+p.add_argument('--model-config', type=Path)
 p.add_argument('--snapshot', required=True, type=Path,
                help='Canonical PostgreSQL snapshot exported by manage export_gallery')
 a = p.parse_args()
@@ -20,16 +22,25 @@ config = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else 
 output = Path(a.output)
 output.mkdir(parents=True, exist_ok=True)
 snapshot = a.snapshot
-if not snapshot.exists():
-    raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
-binary = snapshot.read_bytes()
-threshold, margin = validate_canonical_snapshot(binary)
-if (struct.pack('<ff', threshold, margin) !=
-        struct.pack('<ff', config.get('threshold', .5), config.get('match_margin', .05))):
-    raise ValueError('Snapshot policy differs from configuration; export the canonical gallery again')
+model, artifact, threshold, margin, evaluation = read_model(a.model_config, config, for_device=True)
+binary = b''
+if not evaluation:
+    if not snapshot.exists():
+        raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
+    binary = snapshot.read_bytes()
+    policy = validate_canonical_snapshot(binary, model=model, require_manager=model != LEGACY_MODEL)
+    if struct.pack('<ff', *policy) != struct.pack('<ff', threshold, margin):
+        raise ValueError('Snapshot policy differs from configuration; export the canonical gallery again')
 (output/'edge_gallery.bin').write_bytes(binary)
+if artifact is not None:
+    (output/'configured_face.espdl').write_bytes(artifact)
 keys = {'wifi_ssid':'', 'wifi_password':'', 'server_url':'', 'api_token':''}
-lines = ['#pragma once']
+lines = ['#pragma once',
+         f'#define EDGE_CUSTOM_MODEL {int(model != LEGACY_MODEL)}',
+         f'static constexpr const char *EDGE_FACE_MODEL = "{model}";',
+         f'static constexpr float EDGE_MODEL_THRESHOLD = {float(threshold).hex()}f;',
+         f'static constexpr float EDGE_MODEL_MARGIN = {float(margin).hex()}f;',
+         f'static constexpr bool EDGE_MODEL_EVALUATION = {str(evaluation).lower()};']
 for key, default in keys.items():
     value = config.get(key, default)
     if not isinstance(value, str) or '\0' in value or '\n' in value or '\r' in value:

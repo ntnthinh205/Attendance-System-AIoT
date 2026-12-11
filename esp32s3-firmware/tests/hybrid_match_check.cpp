@@ -55,6 +55,16 @@ int main(int argc,char **argv) {
     auto old=bytes;
     old[7]='1';
     assert(!valid_gallery(old.data(),old.size()));
+    constexpr char configured_model[]="custom_aaaaaaaaaaaaaaaaaaaaaaaa";
+    constexpr char different_model[]="custom_bbbbbbbbbbbbbbbbbbbbbbbb";
+    auto custom=bytes;
+    memcpy(custom.data(),"FACE5124",8);
+    custom.insert(custom.end(),configured_model,configured_model+sizeof(configured_model));
+    assert(valid_gallery(custom.data(),custom.size(),configured_model));
+    assert(!valid_gallery(custom.data(),custom.size()));
+    assert(!valid_gallery(custom.data(),custom.size(),different_model));
+    assert(!valid_gallery(bytes.data(),bytes.size(),configured_model));
+    assert(!valid_gallery(custom.data(),custom.size()-1,configured_model));
     bytes[0]='X';
     if (hybrid_core::valid_gallery(bytes.data(),bytes.size())) return 5;
     return 0;

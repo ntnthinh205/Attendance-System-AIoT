@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from host.gallery.model import MODEL_PATTERN
 
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
 
@@ -107,7 +108,7 @@ class EmployeeChange(ManagerRequest):
     expected_version: Annotated[int, Field(ge=0, le=0xfffffffe)]
     name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
     role: Literal['employee', 'manager'] | None = None
-    model: Literal['MBF_S8_V1'] | None = None
+    model: Annotated[str, Field(pattern=MODEL_PATTERN)] | None = None
     embedding: Annotated[list[FiniteFloat], Field(min_length=512, max_length=512)] | None = None
     username: Annotated[str, Field(min_length=1, max_length=150, pattern=r'^[A-Za-z0-9@.+_-]+$')] | None = None
     password: Annotated[str, Field(min_length=10, max_length=128)] | None = None

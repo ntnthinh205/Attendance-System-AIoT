@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
+from host.gallery.model import LEGACY_MODEL, MODEL_PATTERN
 
 
 class Employee(models.Model):
@@ -40,7 +41,7 @@ class EmployeeActivity(models.Model):
 
 class FaceTemplate(models.Model):
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='templates')
-    model = models.CharField(max_length=32, default='MBF_S8_V1')
+    model = models.CharField(max_length=32, default=LEGACY_MODEL)
     dimensions = models.PositiveSmallIntegerField(default=512)
     embedding = ArrayField(models.FloatField(), size=512)
     version = models.PositiveIntegerField()
@@ -52,7 +53,7 @@ class FaceTemplate(models.Model):
             models.UniqueConstraint(fields=['employee', 'version'], name='template_version_unique'),
             models.UniqueConstraint(fields=['employee'], condition=models.Q(is_active=True),
                                     name='employee_one_active_template'),
-            models.CheckConstraint(condition=models.Q(model='MBF_S8_V1', dimensions=512, embedding__len=512),
+            models.CheckConstraint(condition=models.Q(model__regex=MODEL_PATTERN, dimensions=512, embedding__len=512),
                                    name='template_model_dimensions'),
         ]
 
@@ -68,6 +69,7 @@ class DeviceManagerSession(models.Model):
     device_id = models.CharField(max_length=63, primary_key=True)
     manager = models.ForeignKey(Employee, null=True, on_delete=models.PROTECT)
     token_hash = models.CharField(max_length=64, blank=True)
+    auth_model = models.CharField(max_length=32, db_default=LEGACY_MODEL)
     expires_at = models.DateTimeField()
     challenge_hash = models.CharField(max_length=64, blank=True)
     challenge_expires_at = models.DateTimeField()

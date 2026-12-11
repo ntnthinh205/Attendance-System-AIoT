@@ -13,9 +13,11 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from host.gallery.database import normalized
+from host.gallery.model import LEGACY_MODEL
 from .gallery import publish_locked_gallery
 
 MANAGER_SESSION_IDLE_SECONDS = 600
+CUSTOM_MANAGER_SESSION_IDLE_SECONDS = 180
 
 
 def digest(value):
@@ -45,8 +47,8 @@ def session_row(connection, device_id):
                               [device_id]).fetchone()
 
 
-def authorize_session(connection, row, token, now):
-    if not row or not token or not row['token_hash'] or row['expires_at'] <= now or not secrets.compare_digest(
+def authorize_session(connection, row, token, now, *, model=LEGACY_MODEL):
+    if not row or row['auth_model'] != model or not token or not row['token_hash'] or row['expires_at'] <= now or not secrets.compare_digest(
             row['token_hash'], digest(token)):
         raise HTTPException(401, 'Manager session missing or expired; authenticate at the Edge')
     manager = connection.execute('''SELECT e.* FROM attendance_employee e
@@ -58,21 +60,22 @@ def authorize_session(connection, row, token, now):
     return manager
 
 
-def touch(connection, device_id, now):
+def touch(connection, device_id, now, *, model=LEGACY_MODEL):
+    idle_seconds = MANAGER_SESSION_IDLE_SECONDS if model == LEGACY_MODEL else CUSTOM_MANAGER_SESSION_IDLE_SECONDS
     connection.execute('UPDATE attendance_devicemanagersession SET expires_at=%s WHERE device_id=%s',
-                       [now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS), device_id])
+                       [now + timedelta(seconds=idle_seconds), device_id])
 
 
-def challenge(data, database_url, expected_device, challenge_origin):
+def challenge(data, database_url, expected_device, challenge_origin, *, model=LEGACY_MODEL):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         row = session_row(connection, data.device_id)
         if data.purpose == 'delete':
-            authorize_session(connection, row, data.session_token, now)
+            authorize_session(connection, row, data.session_token, now, model=model)
             target = connection.execute('SELECT version FROM attendance_employee WHERE employee_id=%s AND is_active',
                                         [data.target_id]).fetchone()
             if not target or target['version'] != data.target_version:
                 raise HTTPException(409, 'Deletion target changed; refresh before confirming')
-            touch(connection, data.device_id, now)
+            touch(connection, data.device_id, now, model=model)
         nonce = secrets.token_urlsafe(32)
         connection.execute('''INSERT INTO attendance_devicemanagersession
             (device_id, manager_id, token_hash, expires_at, challenge_hash, challenge_expires_at,
@@ -90,14 +93,15 @@ def challenge(data, database_url, expected_device, challenge_origin):
     return {'challenge': nonce, 'expires_in': 120, 'purpose': data.purpose}
 
 
-def authenticate(data, database_url, expected_device):
+def authenticate(data, database_url, expected_device, *, model=LEGACY_MODEL):
+    idle_seconds = MANAGER_SESSION_IDLE_SECONDS if model == LEGACY_MODEL else CUSTOM_MANAGER_SESSION_IDLE_SECONDS
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         row = session_row(connection, data.device_id)
         if not row or row['challenge_expires_at'] <= now or not row['challenge_hash'] or not secrets.compare_digest(
                 row['challenge_hash'], digest(data.challenge)):
             raise HTTPException(401, 'Face challenge expired or already used')
         if row['purpose'] == 'delete':
-            current = authorize_session(connection, row, data.session_token, now)
+            current = authorize_session(connection, row, data.session_token, now, model=model)
             if current['employee_id'] != data.employee_id:
                 raise HTTPException(403, 'The same Manager must reauthenticate for deletion')
         elif row['purpose'] != 'login' or data.session_token is not None:
@@ -105,25 +109,25 @@ def authenticate(data, database_url, expected_device):
         manager = connection.execute('''SELECT e.id, e.version, t.version AS template_version
             FROM attendance_employee e JOIN attendance_facetemplate t ON t.employee_id=e.id AND t.is_active
             JOIN auth_user u ON u.id=e.user_id
-            WHERE e.employee_id=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
-                                     [data.employee_id]).fetchone()
+            WHERE e.employee_id=%s AND t.model=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
+                                     [data.employee_id, model]).fetchone()
         snapshot = connection.execute('SELECT members FROM attendance_gallerysnapshot WHERE revision=%s',
                                       [data.gallery_revision]).fetchone()
         member = snapshot['members'].get(data.employee_id) if snapshot else None
-        if not manager or not member or member.get('role') != 'manager' or any(
+        if not manager or not member or member.get('model', LEGACY_MODEL) != model or member.get('role') != 'manager' or any(
                 manager[key] != value or member.get(key) != value for key, value in
                 (('version', data.employee_version), ('template_version', data.template_version))):
             raise HTTPException(403, 'Manager face authority changed; synchronize the gallery and retry')
         token = secrets.token_urlsafe(32)
         deleting = row['purpose'] == 'delete'
         connection.execute('''UPDATE attendance_devicemanagersession SET manager_id=%s,
-            token_hash=%s, expires_at=%s, challenge_hash='', delete_proof_hash=%s WHERE device_id=%s''',
+            token_hash=%s, expires_at=%s, challenge_hash='', delete_proof_hash=%s, auth_model=%s WHERE device_id=%s''',
             [manager['id'], row['token_hash'] if deleting else digest(token),
-             now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS),
-             digest(token) if deleting else '', data.device_id])
+             now + timedelta(seconds=idle_seconds),
+             digest(token) if deleting else '', model, data.device_id])
     return {'delete_proof' if deleting else 'session_token': token,
             'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds()))
-                if deleting else MANAGER_SESSION_IDLE_SECONDS,
+                if deleting else idle_seconds,
             'manager_id': data.employee_id}
 
 
@@ -201,7 +205,7 @@ def redeem_password_grant(data, database_url, expected_device):
                     row['password_grant_hash'], digest(data.grant)):
             raise HTTPException(401, 'Manager password grant expired or already used')
         deleting = row['purpose'] == 'delete'
-        if deleting and (not row['token_hash'] or row['expires_at'] <= now):
+        if deleting and (row['auth_model'] != LEGACY_MODEL or not row['token_hash'] or row['expires_at'] <= now):
             raise HTTPException(401, 'Manager session missing or expired; authenticate again')
         manager = connection.execute(
             '''SELECT e.id,e.employee_id FROM attendance_employee e JOIN auth_user u ON u.id=e.user_id
@@ -211,36 +215,39 @@ def redeem_password_grant(data, database_url, expected_device):
             raise HTTPException(403, 'Manager authority is no longer active')
         token = secrets.token_urlsafe(32)
         connection.execute('''UPDATE attendance_devicemanagersession SET
-            token_hash=%s,expires_at=%s,delete_proof_hash=%s,password_grant_hash='',password_grant_expires=NULL
+            token_hash=%s,expires_at=%s,delete_proof_hash=%s,password_grant_hash='',password_grant_expires=NULL,
+            auth_model=%s
             WHERE device_id=%s''', [row['token_hash'] if deleting else digest(token),
                                    now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS),
-                                   digest(token) if deleting else '', data.device_id])
+                                   digest(token) if deleting else '', LEGACY_MODEL, data.device_id])
     return {'delete_proof' if deleting else 'session_token': token,
             'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds()))
                 if deleting else MANAGER_SESSION_IDLE_SECONDS,
             'manager_id': manager['employee_id']}
 
 
-def employees(data, database_url, expected_device):
+def employees(data, database_url, expected_device, *, model=LEGACY_MODEL):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
-        authorize_session(connection, session_row(connection, data.device_id), data.session_token, now)
+        authorize_session(connection, session_row(connection, data.device_id), data.session_token, now, model=model)
         people = connection.execute('''SELECT e.employee_id,e.name,e.role,e.version,e.recognition_enabled,u.username
             FROM attendance_employee e LEFT JOIN auth_user u ON u.id=e.user_id
             WHERE e.is_active ORDER BY e.employee_id''').fetchall()
-        touch(connection, data.device_id, now)
+        touch(connection, data.device_id, now, model=model)
     return {'employees': people}
 
 
-def logout(data, database_url, expected_device):
+def logout(data, database_url, expected_device, *, model=LEGACY_MODEL):
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
-        authorize_session(connection, session_row(connection, data.device_id), data.session_token, now)
+        authorize_session(connection, session_row(connection, data.device_id), data.session_token, now, model=model)
         connection.execute('''UPDATE attendance_devicemanagersession SET token_hash='', challenge_hash='',
             delete_proof_hash='',password_grant_hash='',password_grant_expires=NULL,
             expires_at=%s WHERE device_id=%s''', [now, data.device_id])
     return {'status': 'closed'}
 
 
-def change_employee(data, database_url, expected_device, fingerprint_key, threshold, margin):
+def change_employee(data, database_url, expected_device, fingerprint_key, threshold, margin, *, model=LEGACY_MODEL):
+    if data.action != 'delete' and data.model != model:
+        raise HTTPException(409, 'Face model differs from the configured gallery')
     payload = data.model_dump(exclude={'session_token', 'delete_proof'})
     content_hash = hmac.new(fingerprint_key, json.dumps(payload, sort_keys=True, separators=(',', ':'),
                                                       ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
@@ -252,14 +259,14 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
         # Match the attendance/correction writers' ascending Employee lock order.
         connection.execute('''SELECT id FROM attendance_employee WHERE id=%s OR employee_id=%s
             ORDER BY id FOR UPDATE''', [session['manager_id'] if session else None, data.employee_id]).fetchall()
-        manager = authorize_session(connection, session, data.session_token, now)
+        manager = authorize_session(connection, session, data.session_token, now, model=model)
         previous = connection.execute('SELECT * FROM attendance_manageroperation WHERE operation_id=%s',
                                       [data.operation_id]).fetchone()
         if previous:
             if previous['device_id'] != data.device_id or previous['manager_id'] != manager['id'] or not secrets.compare_digest(
                     previous['content_hash'], content_hash):
                 raise HTTPException(409, 'Operation ID already committed with different content or authority')
-            touch(connection, data.device_id, now)
+            touch(connection, data.device_id, now, model=model)
             return previous['result']
         target = connection.execute('SELECT * FROM attendance_employee WHERE employee_id=%s FOR UPDATE',
                                     [data.employee_id]).fetchone()
@@ -303,7 +310,7 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
             vector = normalized(data.embedding)
             others = connection.execute('''SELECT e.employee_id,t.embedding FROM attendance_employee e
                 JOIN attendance_facetemplate t ON t.employee_id=e.id AND t.is_active
-                WHERE e.is_active AND e.employee_id<>%s''', [data.employee_id]).fetchall()
+                WHERE e.is_active AND e.employee_id<>%s AND t.model=%s''', [data.employee_id, model]).fetchall()
             if any(sum(a * b for a, b in zip(vector, normalized(other['embedding']))) >= threshold for other in others):
                 raise HTTPException(409, 'Face overlaps another active identity; no changes were committed')
             if data.action == 'create':
@@ -338,12 +345,12 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                                        [data.name, data.role, version, target['id']])
             connection.execute('''INSERT INTO attendance_facetemplate
                 (employee_id,model,dimensions,embedding,version,is_active,created_at)
-                VALUES (%s,'MBF_S8_V1',512,%s,%s,TRUE,%s)''', [target['id'], vector, template_version, now])
-        _, revision = publish_locked_gallery(connection, threshold, margin)
+                VALUES (%s,%s,512,%s,%s,TRUE,%s)''', [target['id'], model, vector, template_version, now])
+        _, revision = publish_locked_gallery(connection, threshold, margin, model=model)
         result = {'operation_id': data.operation_id, 'employee_id': data.employee_id, 'version': version,
                   'status': 'committed', 'gallery_revision': revision, 'cache_applied': False}
         connection.execute('''INSERT INTO attendance_manageroperation
             (operation_id,device_id,manager_id,content_hash,result,created_at) VALUES (%s,%s,%s,%s,%s,%s)''',
             [data.operation_id, data.device_id, manager['id'], content_hash, Jsonb(result), now])
-        touch(connection, data.device_id, now)
+        touch(connection, data.device_id, now, model=model)
     return result

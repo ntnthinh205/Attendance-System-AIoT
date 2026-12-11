@@ -644,6 +644,40 @@ class PipelineTests(TransactionTestCase):
                 self.assertEqual(Event.objects.values().get(pk=event_id), event)
         self.assertEqual(AuditHistory.objects.count(), 10)
 
+    def test_custom_model_requires_a_complete_gallery_and_fresh_manager_face(self):
+        model = 'custom_' + 'a' * 24
+        legacy_session = self.login_manager()
+        app = create_app(self.root / 'unused.json', self.dsn, 'synthetic-device-secret',
+                         device_id='test-edge', media_root=self.media, model=model)
+        with TestClient(app) as custom:
+            self.assertEqual(custom.get('/v2/gallery', headers=self.headers).status_code, 503)
+            self.assertEqual(custom.post('/v2/manager/employees', json=legacy_session,
+                                         headers=self.headers).status_code, 401)
+            self.assertEqual(custom.post('/v2/manager/password-redeem',
+                                         json={'device_id': 'test-edge', 'grant': 'a' * 43},
+                                         headers=self.headers).status_code, 403)
+            for employee, index in ((self.manager, 4), (self.worker, 5), (self.other, 6)):
+                employee.templates.filter(is_active=True).update(is_active=False)
+                FaceTemplate.objects.create(employee=employee, version=2, model=model, embedding=vector(index),
+                                            created_at=timezone.now())
+            self.assertEqual(FaceTemplate.objects.filter(model='MBF_S8_V1', is_active=False).count(), 3)
+            gallery = custom.get('/v2/gallery', headers=self.headers)
+            self.assertEqual(gallery.status_code, 200)
+            self.assertTrue(gallery.content.endswith(model.encode() + b'\0'))
+            challenge = custom.post('/v2/manager/challenge', headers=self.headers,
+                                    json={'device_id': 'test-edge', 'purpose': 'login'}).json()['challenge']
+            assertion = dict(device_id='test-edge', challenge=challenge, employee_id='manager',
+                             employee_version=1, template_version=2)
+            response = custom.post('/v2/manager/authenticate', headers=self.headers,
+                                   json=dict(assertion, gallery_revision=self.revision))
+            self.assertEqual(response.status_code, 403)
+            response = custom.post('/v2/manager/authenticate', headers=self.headers,
+                                   json=dict(assertion, gallery_revision=gallery.content[8:72].decode()))
+            self.assertEqual(response.status_code, 200, response.text)
+            credentials = dict(device_id='test-edge', session_token=response.json()['session_token'])
+            self.assertEqual(custom.post('/v2/manager/employees', headers=self.headers,
+                                         json=credentials).status_code, 200)
+
     def test_manager_create_update_duplicate_face_and_retry_transactions(self):
         credentials=self.login_manager()
         change=dict(credentials,operation_id='create-one',action='create',employee_id='new-worker',expected_version=0,

@@ -7,6 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 import psycopg
 
 from host.api.gallery import publish_gallery
+from host.gallery.model import MODEL_CONFIG_PATH, read_model
 from host.paths import EDGE_CONFIG_PATH, GALLERY_SNAPSHOT_PATH
 
 
@@ -21,8 +22,8 @@ class Command(BaseCommand):
         temporary = None
         try:
             config = json.loads(Path(options['config']).read_text())
-            binary, revision = publish_gallery(os.environ['DATABASE_URL'], config.get('threshold', .5),
-                                               config.get('match_margin', .05))
+            model, _, threshold, margin, _ = read_model(MODEL_CONFIG_PATH, config)
+            binary, revision = publish_gallery(os.environ['DATABASE_URL'], threshold, margin, model=model)
             output = Path(options['output'])
             output.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:

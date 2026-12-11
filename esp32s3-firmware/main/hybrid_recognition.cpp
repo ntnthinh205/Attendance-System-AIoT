@@ -99,7 +99,11 @@ void start_wifi() {
 }
 
 bool complete_gallery(const uint8_t *data, size_t length) {
-    if (!valid_gallery(data,length)) return false;
+    if (EDGE_MODEL_EVALUATION || !valid_gallery(data,length,EDGE_FACE_MODEL)) return false;
+#if EDGE_CUSTOM_MODEL
+    const auto *header=reinterpret_cast<const Header *>(data);
+    if (header->threshold!=EDGE_MODEL_THRESHOLD || header->margin!=EDGE_MODEL_MARGIN) return false;
+#endif
     unsigned char digest[32]; size_t written=0;
     if (psa_crypto_init()!=PSA_SUCCESS ||
         psa_hash_compute(PSA_ALG_SHA_256,data+72,length-72,digest,sizeof(digest),&written)!=PSA_SUCCESS || written!=32) return false;
@@ -111,12 +115,12 @@ void load_state() {
     // Never erase NVS on initialization failure: it may contain unsynced attendance.
     if (nvs_flash_init_partition("hybrid")==ESP_OK && nvs_open_from_partition("hybrid","state",NVS_READWRITE,&storage)==ESP_OK) storage_ready=true;
     size_t length=0;
-    if (storage_ready && nvs_get_blob(storage,"gallery",nullptr,&length)==ESP_OK && length<=MAX_GALLERY) {
+    if (!EDGE_MODEL_EVALUATION && storage_ready && nvs_get_blob(storage,"gallery",nullptr,&length)==ESP_OK && length<=MAX_GALLERY) {
         auto *data=static_cast<uint8_t *>(heap_caps_malloc(length,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
         if (data && nvs_get_blob(storage,"gallery",data,&length)==ESP_OK && complete_gallery(data,length)) { gallery=data; gallery_size=length; }
         else free(data);
     }
-    if (!gallery) {
+    if (!EDGE_MODEL_EVALUATION && !gallery) {
         length=initial_gallery_end-initial_gallery_start;
         if (complete_gallery(initial_gallery_start,length)) {
             gallery=static_cast<uint8_t *>(heap_caps_malloc(length,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
@@ -269,6 +273,7 @@ void sync_time() {
     cJSON_Delete(body);
 }
 void sync_gallery() {
+    if (EDGE_MODEL_EVALUATION) return;
     xSemaphoreTake(gallery_mutex,portMAX_DELAY);
     char *data=nullptr; int length=0;
     if (!request("/v2/gallery",nullptr,&data,&length,MAX_GALLERY)) { xSemaphoreGive(gallery_mutex); return; }
