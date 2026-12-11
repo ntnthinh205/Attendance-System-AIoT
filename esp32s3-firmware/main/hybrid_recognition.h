@@ -6,6 +6,7 @@
 extern "C" {
 #endif
 void hybrid_recognition_start(void);
+bool hybrid_recognition_scan_paused(int64_t captured);
 /* Takes ownership of jpeg, including when the queue is unavailable or the input is rejected. */
 void hybrid_recognition_submit(const float *embedding, int dimensions, bool no_face,
                                const char *quality_status, uint8_t *jpeg, size_t jpeg_size,

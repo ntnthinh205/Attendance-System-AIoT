@@ -47,6 +47,8 @@ SemaphoreHandle_t state_mutex;
 SemaphoreHandle_t gallery_mutex;
 SemaphoreHandle_t http_request_mutex;
 std::atomic<uint32_t> quality_generation{0};
+AttendanceScanPause scan_pause;
+portMUX_TYPE scan_pause_lock = portMUX_INITIALIZER_UNLOCKED;
 uint8_t *gallery = nullptr;
 size_t gallery_size = 0;
 nvs_handle_t storage;
@@ -201,10 +203,12 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
         int status=esp_http_client_get_status_code(client);
         response_status=status;
         last_result=expected;
+        const bool enrollment_rejection=(status==409 || status==422) && !strcmp(path,"/v2/manager/change");
+        const bool success_status=status==200 || status==201;
         if(expected<0) {
             timed_out=expected==-ESP_ERR_HTTP_EAGAIN;
             ok=false;
-        } else if((status==200 || status==201) && static_cast<size_t>(expected)<=limit) {
+        } else if((success_status || enrollment_rejection) && static_cast<size_t>(expected)<=limit) {
             auto *buffer=static_cast<char *>(heap_caps_malloc(expected+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if(buffer) {
                 stage="response_body";
@@ -214,8 +218,8 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
                 if(ok) { buffer[received]=0; *response=buffer; *size=received; error="none"; }
                 else free(buffer);
             } else { ok=false; error="memory"; }
-        } else {
-            ok=false;
+        } else ok=false;
+        if(expected>=0 && (!success_status || static_cast<size_t>(expected)>limit)) {
             error=status==409 ? "id_conflict":status==429 ? "rate_limited":status==401 || status==403 ? "auth":
                   status>=500 ? "server":status>=400 ? "data":"protocol";
             ESP_LOGW(TAG,"Request %s HTTP %d (%s)",path,status,error.c_str());
@@ -255,7 +259,15 @@ bool request(const char *path,const char *payload,char **response,int *size,size
 bool manager_request(const char *path,const char *payload,char **response,int *size,size_t limit) {
     BodyPart part{reinterpret_cast<const uint8_t *>(payload),payload ? strlen(payload):0};
     std::string error;
-    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error,30000)) return true;
+    if(request_parts(path,payload ? &part:nullptr,payload ? 1:0,"application/json",response,size,limit,error,30000)) {
+        if(error=="none") return true;
+        auto *reply=cJSON_ParseWithLength(*response,*size);
+        const bool has_reason=cJSON_IsString(cJSON_GetObjectItemCaseSensitive(reply,"code")) &&
+                              cJSON_IsString(cJSON_GetObjectItemCaseSensitive(reply,"error"));
+        cJSON_Delete(reply);
+        if(has_reason) return true;
+        free(*response); *response=nullptr; *size=0;
+    }
     if(error!="auth" && error!="data" && error!="id_conflict" && error!="rate_limited") return false;
     // A definite HTTP rejection can be corrected; uncertain network failures keep the original operation.
     std::string body="{\"error\":\""+error+"\"}";
@@ -459,6 +471,10 @@ void worker(void *) {
         Input input={}; bool received=xQueueReceive(queue,&input,pdMS_TO_TICKS(100))==pdTRUE;
         int64_t now=esp_timer_get_time();
         local_manager::tick(now);
+        if (received && hybrid_recognition_scan_paused(input.captured)) {
+            free(input.jpeg);
+            received=false;
+        }
         if (received) {
             Result result;
             xSemaphoreTake(state_mutex,portMAX_DELAY);
@@ -480,6 +496,10 @@ void worker(void *) {
                         if (!event_id.empty()) {
                             event_status="saved";
                             presence.committed();
+                            const int64_t saved_at=esp_timer_get_time();
+                            portENTER_CRITICAL(&scan_pause_lock);
+                            scan_pause.saved(result,saved_at);
+                            portEXIT_CRITICAL(&scan_pause_lock);
                         }
                     }
                 }
@@ -503,6 +523,12 @@ void worker(void *) {
         if(now>=status_at) { status_at=now+1000000; emit_device_status(); }
     }
 }
+}
+extern "C" bool hybrid_recognition_scan_paused(int64_t captured) {
+    portENTER_CRITICAL(&scan_pause_lock);
+    const bool blocked=scan_pause.blocks(captured);
+    portEXIT_CRITICAL(&scan_pause_lock);
+    return blocked && !strcmp(local_manager::mode(),"attendance");
 }
 extern "C" void hybrid_recognition_start(void) {
     esp_err_t err=nvs_flash_init();

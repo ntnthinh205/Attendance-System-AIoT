@@ -96,7 +96,9 @@ partition map. Do not move private files just because code was reorganized.
    attendance. Mode transitions reject frames captured during those modes.
 3. Presence permits one event per continuous identity. Two seconds of actual
    no-face observations or a valid identity change rearms it. Invalid/multiple
-   faces neither create records nor count as absence.
+   faces neither create records nor count as absence. After saving a recognized
+   check-in, the device pauses attendance scanning for three seconds. Frames
+   captured during that pause do not count toward the no-face interval.
 4. If capture time is ready and the bounded queue has space, the board stores the
    original JPEG and metadata once with a stable Detection ID. Queue-full/clock/
    image-size errors are explicit; older pending entries remain intact.

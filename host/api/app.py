@@ -100,7 +100,19 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     async def validation_error(request, exc):
         # Avoid returning full biometric vectors or non-JSON NaN values in validation errors.
         details=[{key:error[key] for key in ('loc','msg','type')} for error in exc.errors()]
-        return JSONResponse({'error':'Invalid request', 'details':details}, status_code=422)
+        body = {'error': 'Invalid request', 'details': details}
+        if request.url.path == '/v2/manager/change':
+            fields = {'employee_id': 'employee_id', 'name': 'employee_name', 'username': 'employee_username',
+                      'password': 'employee_password', 'embedding': 'employee_face'}
+            codes = set(fields.values())
+            for error in details:
+                code = error['type']
+                if code not in codes:
+                    code = fields.get(next(iter(error['loc'][1:]), None))
+                if code:
+                    body['code'] = code
+                    break
+        return JSONResponse(body, status_code=422)
 
     @app.get('/health', tags=['Service'])
     def health():
@@ -151,7 +163,10 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
 
     @app.post('/v2/manager/change', dependencies=secure, tags=['Local Manager'])
     def manager_change(data: EmployeeChange):
-        return manager.change_employee(data, database_url, device_id, token_digest, threshold, margin, model=model)
+        try:
+            return manager.change_employee(data, database_url, device_id, token_digest, threshold, margin, model=model)
+        except manager.EnrollmentConflict as exc:
+            return JSONResponse({'error': exc.detail, 'code': exc.code}, status_code=409)
 
     @app.post('/v2/manager/logout', dependencies=secure, tags=['Local Manager'])
     def manager_logout(data: ManagerRequest):

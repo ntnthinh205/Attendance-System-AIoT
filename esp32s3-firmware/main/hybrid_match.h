@@ -23,6 +23,16 @@ struct Result {
     std::string status="unavailable", id, name, revision, source="edge";
     float score=0; uint32_t version=0, template_version=0; bool manager=false;
 };
+
+class AttendanceScanPause {
+    int64_t resume_at=0;
+public:
+    void saved(const Result &result, int64_t now) {
+        if (result.status=="matched") resume_at=now+3000000;
+    }
+    bool blocks(int64_t captured) const { return captured<resume_at; }
+};
+
 inline bool valid_gallery(const uint8_t *data, size_t length, const char *model="MBF_S8_V1") {
     if (length < sizeof(Header) || length > MAX_GALLERY) return false;
     const auto *h = reinterpret_cast<const Header *>(data);

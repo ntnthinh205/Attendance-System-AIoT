@@ -20,6 +20,12 @@ MANAGER_SESSION_IDLE_SECONDS = 600
 CUSTOM_MANAGER_SESSION_IDLE_SECONDS = 180
 
 
+class EnrollmentConflict(HTTPException):
+    def __init__(self, code, message):
+        super().__init__(409, message)
+        self.code = code
+
+
 def digest(value):
     return hashlib.sha256(value.encode('ascii')).hexdigest()
 
@@ -37,6 +43,8 @@ def transaction(database_url, device_id, expected_device):
             connection.execute('SELECT pg_advisory_xact_lock(%s)', [731946025])
             yield connection, datetime.now(timezone.utc)
     except psycopg.errors.UniqueViolation as exc:
+        if exc.diag.constraint_name == 'auth_user_username_key':
+            raise EnrollmentConflict('duplicate_username', 'Username already exists') from exc
         raise HTTPException(409, 'Employee ID, username or operation ID already exists') from exc
     except psycopg.Error as exc:
         raise HTTPException(503, 'Manager storage unavailable; no success can be confirmed') from exc
@@ -272,11 +280,11 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                                     [data.employee_id]).fetchone()
         if data.action == 'create':
             if target:
-                raise HTTPException(409, 'Employee ID already exists, including preserved inactive identities')
+                raise EnrollmentConflict('duplicate_employee_id', 'Employee ID already exists, including preserved inactive identities')
             count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
                 WHERE is_active AND recognition_enabled''').fetchone()['count']
             if count >= 50:
-                raise HTTPException(409, 'The active gallery is limited to 50 employees')
+                raise EnrollmentConflict('gallery_full', 'The active gallery is limited to 50 employees')
         elif not target or not target['is_active'] or target['version'] != data.expected_version:
             raise HTTPException(409, 'Employee changed; refresh before retrying')
         if target and target['id'] == manager['id'] and (data.action == 'delete' or data.role != 'manager'):
@@ -312,7 +320,7 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                 JOIN attendance_facetemplate t ON t.employee_id=e.id AND t.is_active
                 WHERE e.is_active AND e.employee_id<>%s AND t.model=%s''', [data.employee_id, model]).fetchall()
             if any(sum(a * b for a, b in zip(vector, normalized(other['embedding']))) >= threshold for other in others):
-                raise HTTPException(409, 'Face overlaps another active identity; no changes were committed')
+                raise EnrollmentConflict('duplicate_face', 'Face overlaps another active identity; no changes were committed')
             if data.action == 'create':
                 user = connection.execute('''INSERT INTO auth_user
                     (password,last_login,is_superuser,username,first_name,last_name,email,is_staff,is_active,date_joined)
@@ -332,7 +340,7 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                     count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
                         WHERE is_active AND recognition_enabled''').fetchone()['count']
                     if count >= 50:
-                        raise HTTPException(409, 'The active gallery is limited to 50 templates')
+                        raise EnrollmentConflict('gallery_full', 'The active gallery is limited to 50 templates')
                     template_version, version = 1, target['version'] + 1
                     connection.execute('''UPDATE attendance_employee SET name=%s,role=%s,version=%s,
                         recognition_enabled=TRUE WHERE id=%s''', [data.name, data.role, version, target['id']])

@@ -64,6 +64,9 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    Duplicate IDs/accounts/faces, stale versions and over-capacity changes fail
    without partial employee/template/account commits. Previous templates remain
    archived. The actor cannot delete or demote their own session identity.
+   HTTP 409 and 422 responses can include a fixed `code` for enrollment conflicts
+   and field validation. Firmware displays local messages for recognized codes
+   and falls back to the HTTP status category for older API responses.
 5. Delete requires an explicit confirmation, then a new `purpose: delete`
    challenge including the session, `target_id` and `target_version`. A failed
    request returns to the roster, or to attendance if the server rejects the
@@ -86,7 +89,10 @@ The firmware serves `http://<device-LAN-IP>/` on its own local port 80. Use the
 literal IP reported by `@DEVICE` telemetry; Host validation rejects arbitrary DNS
 names. Keep this port on the private LAN. The page binds an HttpOnly, SameSite
 cookie to the local browser, checks Origin and a custom header on mutations, and
-prevents framing. Polling does not extend idle expiry. Endpoint credentials and
+prevents framing. A link from the USB viewer can load the control page while
+Manager Mode is active, even when the browser withholds the cookie on navigation.
+Access to status and commands still requires the existing browser cookie. Polling
+does not extend idle expiry. Endpoint credentials and
 captured vectors never enter browser responses. HTTP calls run in the local HTTP
 task; inference only copies an eligible fresh result/template and checks mode.
 The password form uses the HTTPS API URL embedded by the firmware; the browser

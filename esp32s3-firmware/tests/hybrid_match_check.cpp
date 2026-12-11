@@ -32,6 +32,14 @@ int main(int argc,char **argv) {
     assert(!presence.observe(invalid,true,73000000));
     assert(!presence.observe(invalid,true,83000000)); // Missing camera observations are not continuous absence.
     assert(!presence.observe(person,false,84000000));
+    AttendanceScanPause scan_pause;
+    assert(!scan_pause.blocks(1000000));
+    scan_pause.saved(person,1000000);
+    assert(scan_pause.blocks(3999999));
+    assert(!scan_pause.blocks(4000000));
+    scan_pause.saved(unknown,4000000);
+    assert(!scan_pause.blocks(4000000));
+    assert(!presence.observe(person,false,89000000));
     if (argc!=2) return 1;
     std::ifstream stream(argv[1],std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(stream)),{});

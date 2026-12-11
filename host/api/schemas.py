@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic_core import PydanticCustomError
 from host.gallery.model import MODEL_PATTERN
 
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
@@ -128,16 +129,16 @@ class EmployeeChange(ManagerRequest):
                 raise ValueError('Create/update requires name, role and a newly captured face template')
             if (len(self.name.encode('utf-8')) > 319 or self.name != self.name.strip() or
                     any(ord(c) < 32 or ord(c) == 127 for c in self.name)):
-                raise ValueError('Name must fit 319 UTF-8 bytes without surrounding whitespace or control characters')
+                raise PydanticCustomError('employee_name', 'Name must fit 319 UTF-8 bytes without surrounding whitespace or control characters')
             if not .9 <= sum(value * value for value in self.embedding) <= 1.1:
-                raise ValueError('Face template must be normalized')
+                raise PydanticCustomError('employee_face', 'Face template must be normalized')
             if self.confirmed or self.delete_proof is not None:
                 raise ValueError('Deletion proof is only valid for delete')
             if self.action == 'create':
                 if self.expected_version != 0 or self.username is None or self.password is None:
                     raise ValueError('Create requires a new account and expected version zero')
                 if self.password.isdigit() or self.username.casefold() in self.password.casefold():
-                    raise ValueError('Choose a password unrelated to the username, containing non-digits')
+                    raise PydanticCustomError('employee_password', 'Choose a password unrelated to the username, containing non-digits')
             elif self.expected_version == 0 or self.username is not None or self.password is not None:
                 raise ValueError('Update requires an existing version; account passwords change through the personal page')
         return self

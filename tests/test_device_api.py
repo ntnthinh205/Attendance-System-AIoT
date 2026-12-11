@@ -33,6 +33,26 @@ class HybridTests(unittest.TestCase):
         self.db.data['people'][0]['id'] = 'person-a'
         self.db_path.write_text(json.dumps(self.db.data))
 
+    def test_enrollment_validation_reports_safe_field_codes(self):
+        client = TestClient(create_app(self.db_path, 'unused', 'test-token', device_id='test-edge'))
+        headers = {'Authorization': 'Bearer test-token'}
+        payload = dict(device_id='test-edge', session_token='s'*43, operation_id='create',
+                       action='create', expected_version=0, employee_id='NV101', name='Nhân viên',
+                       role='employee', model='MBF_S8_V1', embedding=face()['embedding'],
+                       username='worker', password='Synthetic-only-193138')
+        for fields, code in [
+            ({'password': '12345678900'}, 'employee_password'),
+            ({'password': 'WORKER-193138'}, 'employee_password'),
+            ({'name': '   '}, 'employee_name'),
+            ({'username': 'worker 1'}, 'employee_username'),
+            ({'embedding': [0.25]*512}, 'employee_face'),
+        ]:
+            with self.subTest(code=code):
+                response = client.post('/v2/manager/change', json=payload | fields, headers=headers)
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()['code'], code)
+                self.assertTrue(all('input' not in detail for detail in response.json()['details']))
+
     def test_binary_native_edge_matches_snapshot_and_rejects_corruption(self):
         for _ in range(6):
             self.db.enroll('An', face())

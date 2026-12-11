@@ -86,7 +86,7 @@ li small{display:block;color:var(--muted);font-size:.875rem}
       <div id="account-fields">
         <label>Tên đăng nhập<input id="username" maxlength="150" pattern="[A-Za-z0-9@.+_\-]+" autocomplete="off" required></label>
         <label>Mật khẩu ban đầu<input id="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required aria-describedby="password-min"></label>
-        <p id="password-min">Ít nhất 10 ký tự.</p>
+        <p id="password-min">Ít nhất 10 ký tự, không chỉ gồm chữ số và không chứa tên đăng nhập.</p>
       </div>
       <p id="capture-state" role="status"></p>
       <button id="capture" class="primary" type="button">Bắt đầu quét khuôn mặt</button>
@@ -380,8 +380,23 @@ $('employee-form').onsubmit = event => {
   event.preventDefault();
   if (state.mode !== 'enrolling' || !state.face_ready || state.retry_pending || locked) return;
   const fields = {kind:editing ? 'update' : 'create', employee_id:$('employee-id').value,
-    expected_version:editing?.version || 0, name:$('employee-name').value, role:$('employee-role').value};
-  if (!editing) Object.assign(fields, {username:$('username').value, password:$('password').value});
+    expected_version:editing?.version || 0, name:$('employee-name').value.trim(), role:$('employee-role').value};
+  if (!fields.name) {
+    feedback = 'Hãy nhập họ và tên.';
+    render();
+    $('employee-name').focus();
+    return;
+  }
+  if (!editing) {
+    const username = $('username').value, password = $('password').value;
+    if (/^\p{Decimal_Number}+$/u.test(password) || password.toLowerCase().includes(username.toLowerCase())) {
+      feedback = 'Mật khẩu không được chỉ gồm chữ số hoặc chứa tên đăng nhập.';
+      render();
+      $('password').focus();
+      return;
+    }
+    Object.assign(fields, {username, password});
+  }
   save('change', fields);
 };
 
@@ -397,7 +412,9 @@ async function poll() {
           if (feedback === 'Mất kết nối thiết bị. Kiểm tra mạng và thử lại.') feedback = '';
           accept(next);
         } else {
-          feedback = 'Phiên điều khiển không khả dụng. Hãy mở lại trang.';
+          feedback = response.status === 403 ?
+            'Hãy dùng trình duyệt đã mở chế độ Quản lý, hoặc chờ phiên hết hạn rồi tải lại trang.' :
+            'Phiên điều khiển không khả dụng. Hãy mở lại trang.';
           accept({mode:'connecting'});
         }
       }

@@ -146,6 +146,7 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(hybrid['recognition']['event_status'], 'saved')
                 self.assertEqual(hybrid['recognition']['event_id'], 'edge-event')
                 self.assertEqual(hybrid.get('check_in'), 'edge-event')
+                self.assertEqual(hybrid.get('check_in_name'), 'Edge Person')
                 Path(str(path)+'.changed').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
@@ -158,6 +159,7 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(changed['event_status'], 'none')
                 self.assertEqual(changed['event_id'], '')
                 self.assertEqual(changed_status.get('check_in'), 'edge-event')
+                self.assertEqual(changed_status.get('check_in_name'), 'Edge Person')
                 Path(str(path)+'.quality').touch()
                 for _ in range(40):
                     with urlopen(base+'/status') as response:
@@ -215,7 +217,8 @@ class HttpTests(unittest.TestCase):
             port = sock.getsockname()[1]
         base = f'http://127.0.0.1:{port}'
         process = subprocess.Popen([sys.executable, '-c', FAKE, '--no-browser', '--http-port',
-                                    str(port), '--database', str(path), '--test-manager'], cwd=ROOT,
+                                    str(port), '--database', str(path), '--test-manager',
+                                    '--demo-name', 'Minh An'], cwd=ROOT,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
             for _ in range(100):
@@ -240,10 +243,13 @@ class HttpTests(unittest.TestCase):
             count.write_text('1')
             success = '✓ Điểm danh thành công'
             expect(page.locator('#preview-feedback')).to_have_text(success)
+            expect(page.locator('#recognition')).to_have_text('Minh An')
+            expect(page.locator('#guide')).to_be_hidden()
             expect(page.locator('#device')).to_be_hidden()
             with urlopen(base+'/status') as response:
                 self.assertEqual(json.load(response)['recognition']['status'], 'unavailable')
             expect(page.locator('#preview-feedback')).to_be_hidden(timeout=5000)
+            expect(page.locator('#guide')).to_be_visible()
             count.write_text('2')
             expect(page.locator('#preview-feedback')).to_be_hidden()
             page.locator('#manage').click()
@@ -298,9 +304,13 @@ class HttpTests(unittest.TestCase):
             normal.goto(base, wait_until='domcontentloaded')
             feedback = normal.locator('#preview-feedback')
             expect(feedback).to_have_text('✓ Đã nhận diện: An')
-            live.update(check_in='edge-event', face={'faces': 0}, recognition={'status': 'unavailable'})
+            live.update(check_in='edge-event', check_in_name='An', face={'faces': 0},
+                        recognition={'status': 'unavailable'})
             expect(feedback).to_have_text(success)
+            expect(normal.locator('#recognition')).to_have_text('An')
+            expect(normal.locator('#guide')).to_be_hidden()
             expect(feedback).to_be_hidden(timeout=5000)
+            expect(normal.locator('#guide')).to_be_visible()
             self.assertEqual(posts, [])
             request = urllib.request.Request(base+'/manager', data=b'{}')
             with self.assertRaises(urllib.error.HTTPError) as denied:

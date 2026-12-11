@@ -94,6 +94,18 @@ const char *field(cJSON *object,const char *key) {
     auto *value=cJSON_GetObjectItemCaseSensitive(object,key);
     return cJSON_IsString(value) ? value->valuestring:nullptr;
 }
+const char *enrollment_message(const std::string &code) {
+    if(code=="employee_id") return "Mã nhân viên chỉ được dùng chữ cái không dấu, chữ số, dấu gạch dưới hoặc dấu gạch ngang.";
+    if(code=="employee_name") return "Họ và tên không hợp lệ. Hãy kiểm tra độ dài và ký tự.";
+    if(code=="employee_username") return "Tên đăng nhập không hợp lệ. Hãy kiểm tra độ dài và ký tự.";
+    if(code=="employee_password") return "Mật khẩu cần từ 10 đến 128 ký tự, không chỉ gồm chữ số và không chứa tên đăng nhập.";
+    if(code=="employee_face") return "Mẫu khuôn mặt không hợp lệ. Hãy quét lại.";
+    if(code=="duplicate_face") return "Khuôn mặt trùng với nhân viên đang hoạt động. Hãy quét lại đúng người.";
+    if(code=="duplicate_employee_id") return "Mã nhân viên đã được sử dụng, kể cả nhân viên đã ngừng hoạt động.";
+    if(code=="duplicate_username") return "Tên đăng nhập đã được sử dụng. Hãy chọn tên khác.";
+    if(code=="gallery_full") return "Thư viện khuôn mặt đã đủ 50 nhân viên.";
+    return nullptr;
+}
 bool cookie_matches(httpd_req_t *request) {
     size_t size=httpd_req_get_hdr_value_len(request,"Cookie");
     if(!size || size>512) return false;
@@ -257,14 +269,16 @@ cJSON *credentials() {
 esp_err_t root(httpd_req_t *request) {
     if(!valid_host(request)) return error(request,"Hãy mở trang bằng địa chỉ của thiết bị trong mạng nội bộ.","403 Forbidden");
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
-    if(current!=Mode::attendance && !cookie_matches(request)) {
-        xSemaphoreGive(mutex); return error(request,"Chế độ quản lý đang mở trên trình duyệt khác.","403 Forbidden");
+    std::string cookie;
+    // Cross-site navigation may omit the Strict cookie until the page makes same-origin requests.
+    const bool owns_session=cookie_matches(request);
+    if(current==Mode::attendance || owns_session) {
+        if(!owns_session) browser_key=random_key();
+        cookie="edge_manager="+browser_key+"; HttpOnly; SameSite=Strict; Path=/";
     }
-    if(!cookie_matches(request)) browser_key=random_key();
-    std::string cookie="edge_manager="+browser_key+"; HttpOnly; SameSite=Strict; Path=/";
     xSemaphoreGive(mutex);
     httpd_resp_set_type(request,"text/html");
-    httpd_resp_set_hdr(request,"Set-Cookie",cookie.c_str());
+    if(!cookie.empty()) httpd_resp_set_hdr(request,"Set-Cookie",cookie.c_str());
     httpd_resp_set_hdr(request,"Cache-Control","no-store");
     httpd_resp_set_hdr(request,"X-Frame-Options","DENY");
     std::string policy="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:";
@@ -454,12 +468,20 @@ esp_err_t command(httpd_req_t *request) {
             }
         }
     } else if(rejected) {
+        const char *detail=nullptr;
         if(path && !strcmp(path,"/v2/manager/change")) {
             clear_pending_change();
+            if(const char *code=field(reply,"code")) {
+                detail=enrollment_message(code);
+                if(!strcmp(code,"employee_face") || !strcmp(code,"duplicate_face")) {
+                    current=Mode::manager; clear_capture();
+                }
+            }
         }
         if(action=="password_redeem" && !strcmp(rejected,"rate_limited")) {
             close_mode(now,"Quá nhiều lần đăng nhập sai. Chờ 5 phút rồi thử lại.");
-        } else message=action=="password_redeem" && !strcmp(rejected,"auth") ? "Ủy quyền mật khẩu đã hết hạn. Hãy thử lại." :
+        } else message=detail ? detail :
+                  action=="password_redeem" && !strcmp(rejected,"auth") ? "Ủy quyền mật khẩu đã hết hạn. Hãy thử lại." :
                   !strcmp(rejected,"auth") ? "Hãy xác thực lại tài khoản Quản lý." :
                   !strcmp(rejected,"id_conflict") ? "Dữ liệu bị trùng hoặc đã thay đổi. Hãy tải lại danh sách và kiểm tra." :
                   "Máy chủ từ chối yêu cầu. Hãy kiểm tra thông tin đã nhập.";

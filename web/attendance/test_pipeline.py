@@ -127,7 +127,7 @@ class PipelineTests(TransactionTestCase):
             'Origin':'http://testclient','Access-Control-Request-Method':'POST',
             'Access-Control-Request-Headers':'content-type'})
         self.assertEqual(preflight.status_code,204)
-        self.assertEqual(preflight['Access-Control-Allow-Origin'],'http://testclient')
+        self.assertEqual(preflight.headers['Access-Control-Allow-Origin'],'http://testclient')
         self.assertEqual(self.manager_password_attempt(challenge,password,origin='http://attacker.invalid').status_code,403)
         self.assertEqual(self.manager_password_attempt(challenge,'wrong-password').status_code,401)
         authenticated=self.manager_password_attempt(challenge,password)
@@ -697,9 +697,16 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(self.post_manager('change',change).json(),result)
         self.assertEqual(ManagerOperation.objects.count(),1)
         self.assertEqual(self.post_manager('change',dict(change,name='Changed')).status_code,409)
+        duplicate = self.post_manager('change', dict(change, operation_id='create-duplicate',
+                                                    employee_id='unused-id', embedding=vector(4)))
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()['code'], 'duplicate_username')
+        self.assertFalse(Employee.objects.filter(employee_id='unused-id').exists())
         update=dict(credentials,operation_id='update-one',action='update',employee_id='new-worker',expected_version=1,
                     name='Updated Worker',role='employee',model='MBF_S8_V1',embedding=vector(1))
-        self.assertEqual(self.post_manager('change',update).status_code,409)
+        duplicate = self.post_manager('change', update)
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()['code'], 'duplicate_face')
         self.assertEqual(created.templates.count(),1)
         self.assertEqual(self.post_manager('change',dict(update,embedding=vector(4))).status_code,200)
         created.refresh_from_db()

@@ -62,6 +62,10 @@ void worker(void *)
     Frame frame;
     while (true) {
         if (!xQueueReceive(queue, &frame, portMAX_DELAY)) continue;
+        if (hybrid_recognition_scan_paused(frame.captured)) {
+            free(frame.jpeg);
+            continue;
+        }
         const int64_t start = esp_timer_get_time();
         bool decoded = fmt2rgb888(frame.jpeg, frame.len, PIXFORMAT_JPEG, rgb);
         if (!decoded) { free(frame.jpeg); ESP_LOGW("face_ai", "JPEG decode failed"); continue; }
@@ -69,6 +73,10 @@ void worker(void *)
                                .pix_type = dl::image::DL_IMAGE_PIX_TYPE_RGB888};
         auto &faces = detector.run(img);
         const int64_t detected = esp_timer_get_time();
+        if (hybrid_recognition_scan_paused(frame.captured)) {
+            free(frame.jpeg);
+            continue;
+        }
         // Require exactly one person to avoid associating an embedding with the wrong person.
         dl::TensorBase *feat = nullptr;
         face_quality::Result quality;
@@ -141,9 +149,9 @@ extern "C" void face_embedding_submit(const camera_fb_t *fb)
     if (!queue || now - last < static_cast<int64_t>(local_manager::face_check_interval_us()) ||
         fb->width != 320 || fb->height != 240 ||
         fb->format != PIXFORMAT_JPEG || uxQueueMessagesWaiting(queue)) return;
-    last = now;
     int64_t captured=int64_t(fb->timestamp.tv_sec)*1000000+fb->timestamp.tv_usec;
-    if (captured<=0 || captured>now || now-captured>3000000) return;
+    if (captured<=0 || captured>now || now-captured>3000000 || hybrid_recognition_scan_paused(captured)) return;
+    last = now;
     timeval wall={}; gettimeofday(&wall,nullptr);
     int64_t capture_ms=wall.tv_sec>1700000000 ? int64_t(wall.tv_sec)*1000+wall.tv_usec/1000-(now-captured)/1000:0;
     Frame frame{static_cast<uint8_t *>(heap_caps_malloc(fb->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),

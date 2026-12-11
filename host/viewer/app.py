@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--host', default='127.0.0.1', help='Listen address; use computer Wi-Fi IP for LAN viewing')
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--test-manager', action='store_true', help='Thử giao diện Quản lý từ trình xem điểm danh')
+    parser.add_argument('--demo-name', default='Bạn', help='Tên hiển thị khi điểm danh trình diễn')
     parser.add_argument('--database', default=str(FACES_PATH), help='Deprecated compatibility argument; viewer never reads face data')
     args = parser.parse_args()
     try:
@@ -52,7 +53,7 @@ def main():
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
     state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
                  usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.,
-                 check_in='', check_in_received=0.)
+                 check_in='', check_in_name='', check_in_received=0.)
     lock = threading.Lock()
     changed = threading.Condition(lock)
     timestamps = deque(maxlen=120)
@@ -96,7 +97,9 @@ def main():
                                 if (result['source'] == 'edge' and result['status'] == 'matched'
                                         and result.get('event_status') == 'saved' and isinstance(event_id, str)
                                         and event_id and event_id != state['check_in']):
-                                    state.update(check_in=event_id, check_in_received=now)
+                                    name = result.get('name')
+                                    state.update(check_in=event_id, check_in_name=name if isinstance(name, str) else '',
+                                                 check_in_received=now)
                                 previous = state['match']
                                 # A save outcome can arrive and be replaced between HTTP polls.
                                 if (result.get('source') == 'edge' and result['status'] in ('matched', 'unknown')
@@ -230,6 +233,7 @@ def main():
                 device = state['device'] if time.monotonic()-state['device_received'] <= 3 else None
                 if state['check_in'] and time.monotonic()-state['check_in_received'] <= 3:
                     status['check_in'] = state['check_in']
+                    status['check_in_name'] = state['check_in_name']
             fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
             status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
                           people=[], enrollment_enabled=False)
@@ -242,6 +246,7 @@ def main():
             status['device'] = device
             if args.test_manager:
                 status['manager_demo'] = True
+                status['demo_name'] = args.demo_name.strip() or 'Bạn'
             if path == '/':
                 code, mime, body = 200, 'text/html; charset=utf-8', PAGE
             elif path == '/manager-preview' and demo_page is not None:

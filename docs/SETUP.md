@@ -216,9 +216,10 @@ Supported artifacts use the existing aligned BGR input (INT8 112×112×3) and
 INT8 512-value output. Set `artifact` to `null` to select the bundled
 `MBF_S8_V1` and its existing policy from `edge_config.json`.
 
-The checked-in profile defaults to the bundled model. To try a local training
-run, select its artifact and set `evaluation_only: true`. In this mode the
-firmware runs detection and embedding on the board and
+The checked-in profile selects the larger model from a local training run with
+`evaluation_only: true`. A fresh checkout needs that local artifact or
+`artifact: null` to use the bundled model. In evaluation mode the firmware
+runs detection and embedding on the board and
 shows camera diagnostics. It keeps attendance and Manager actions disabled
 and can still upload previously queued events. The server continues serving
 the bundled model's gallery in evaluation mode.
@@ -312,8 +313,14 @@ bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng
 dùng nút **Đồng bộ lại thiết bị**.
 
 Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng chế độ
-Quản lý. Bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
+Quản lý. Mở lại trình xem USB vẫn giữ phiên Quản lý đang chạy trên ESP32-S3.
+Nếu màn hình báo **Đã tạm dừng điểm danh**, chọn **Mở điều khiển tại chỗ**
+rồi bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
 và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB.
+Nếu firmware cũ báo **Chế độ quản lý đang mở trên trình duyệt khác**,
+nhập trực tiếp địa chỉ IP của bo vào thanh địa chỉ trong đúng trình duyệt
+đã mở phiên Quản lý. Nếu không còn phiên trình duyệt đó, chờ phiên trên bo
+hết hạn rồi mở lại trang.
 Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình chờ trên
 trang thiết bị. Sau 10 phút không thao tác, thiết bị tự tiếp tục điểm danh.
 Việc trang tự làm mới không kéo dài phiên.
@@ -331,9 +338,11 @@ Dừng trình xem hiện tại, rồi mở bằng cổng USB của bo.
 ```
 
 [Camera điểm danh](http://127.0.0.1:8765/) hiển thị **Điểm danh thành công**
-khoảng 3 giây khi camera phát hiện đúng một khuôn mặt. Xác nhận trình diễn chỉ
-hiển thị trong trình xem. Khi chạy bình thường, thông báo này xuất hiện khi
-ESP32-S3 lưu một lượt điểm danh. Trạng thái đồng bộ hiển thị riêng.
+và tên người điểm danh trong khoảng 3 giây, đồng thời tạm dừng nhận diện.
+Khi dùng `--test-manager`, truyền `--demo-name "Tên của bạn"` để đặt tên
+hiển thị. Xác nhận và tạm dừng ở chế độ này chỉ áp dụng cho trình xem.
+Khi chạy bình thường, ESP32-S3 tạm dừng quét điểm danh sau khi lưu lượt và
+tiếp tục hiển thị video. Trạng thái đồng bộ hiển thị riêng.
 Chọn **Mở điều khiển tại chỗ** → **Mở chế độ quản lý** rồi
 đưa một khuôn mặt vào khung để mở giao diện Quản lý trong trình duyệt.
 Thay đổi nhân viên trong phiên này chỉ tồn tại trong thẻ và sẽ đặt lại khi

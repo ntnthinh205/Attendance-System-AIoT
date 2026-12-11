@@ -22,6 +22,7 @@ def capture(page, name):
 def local_workflow(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740}, locale='vi-VN')
     origin = 'http://edge.review'
+    viewer = 'http://127.0.0.1:8765'
     board = {'mode': 'attendance', 'message': '', 'face_ready': False,
              'capture_quality_status': 'no_face'}
     employee = {'employee_id': 'NV-101', 'name': 'Lê Minh An', 'role': 'employee', 'version': 7}
@@ -45,11 +46,6 @@ def local_workflow(browser):
             return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
         if path == '/status':
             return route.fulfill(json=board)
-        if path == '/preview.jpg':
-            assert route.request.headers['x-local-control'] == '1'
-            if board['mode'] not in ('authenticating', 'reauthenticating'):
-                return route.fulfill(status=403)
-            return route.fulfill(body=photo.getvalue(), content_type='image/jpeg')
         fields = route.request.post_data_json
         action = fields['action']
         assert route.request.headers['x-local-control'] == '1'
@@ -100,7 +96,8 @@ def local_workflow(browser):
         return route.fulfill(json={**board, **extra})
 
     page.route(origin + '/**', respond)
-    page.goto(origin)
+    page.route(viewer + '/stream', lambda route: route.fulfill(body=photo.getvalue(), content_type='image/jpeg'))
+    page.goto(origin + '/?from=camera', referer=viewer + '/')
     expect(page.locator('#start')).to_be_enabled()
     expect(page.locator('#camera-preview')).to_be_hidden()
     capture(page, 'thiet-bi-01-diem-danh')
@@ -123,13 +120,17 @@ def local_workflow(browser):
     page.locator('#employee-id').fill('NV-102')
     page.locator('#employee-name').fill('Vũ Gia Hân')
     page.locator('#username').fill('gia-han')
-    page.locator('#password').fill('ChiLaMatKhauMau123')
+    page.locator('#password').fill('1234567890')
     page.locator('#capture').click()
     expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
     expect(page.locator('#save')).to_be_hidden()
     expect(page.locator('#capture-face')).to_have_count(0)
     board['face_ready'] = True
     expect(page.locator('#save')).to_be_visible()
+    page.locator('#save').click()
+    expect(page.locator('#message')).to_contain_text('Mật khẩu không được chỉ gồm chữ số')
+    assert not changes
+    page.locator('#password').fill('ChiLaMatKhauMau123')
     capture(page, 'thiet-bi-04-them')
     page.locator('#save').click()
     expect(page.locator('#retry')).to_be_visible()
@@ -245,13 +246,27 @@ def camera_workflow(browser):
     capture(page, 'camera-08-loi-ket-noi-an-toan')
     device.update(last_sync_error='dns')
     expect(page.locator('#device')).to_have_text('Chưa đồng bộ được. Thiết bị sẽ gửi lại.')
-    result.update(event_status='manager_mode_paused', event_id='')
+    result.update(event_status='none', event_id='')
     device.update(mode='manager', last_sync_error='none')
+    page.reload()
     expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
+    expect(page.locator('#quality')).to_contain_text('Thoát về điểm danh')
+    expect(page.locator('#preview-feedback')).to_be_hidden()
+    status['manager_demo'] = True
+    page.reload()
+    expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.12/?from=camera')
+    result.update(event_status='manager_mode_paused')
     device.update(mode='attendance', local_ip='192.0.2.13')
+    expect(page.locator('#manage')).to_have_attribute('href', '/manager-preview')
+    status.pop('manager_demo')
     expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.13/?from=camera')
+    expect(page.locator('#recognition')).to_have_text('Camera điểm danh')
+    expect(page.locator('#preview-feedback')).to_be_hidden()
+    status['device'] = None
     expect(page.locator('#recognition')).to_have_text('Đã tạm dừng điểm danh')
+    status['device'] = device
     result.update(event_status='saved', event_id='review-4')
+    expect(page.locator('#recognition')).to_have_text('Không xác định')
     expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
     status['age'] = 3
     expect(page.locator('#device')).to_be_hidden()
@@ -265,13 +280,20 @@ def return_workflow(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740})
     viewer = 'http://127.0.0.1:8765'
     edge = 'http://192.0.2.10'
+    page.context.add_cookies([{'name': 'edge_manager', 'value': 'owner', 'url': edge,
+                               'httpOnly': True, 'sameSite': 'Strict'}])
     board = {'mode': 'manager'}
     fail_exit = True
+    navigation_cookies = []
 
     def respond(route):
         path = urlparse(route.request.url).path
+        cookie = route.request.all_headers().get('cookie', '')
         if path == '/':
+            navigation_cookies.append(cookie)
             return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
+        if cookie != 'edge_manager=owner':
+            return route.fulfill(status=403, json={})
         if path == '/status':
             return route.fulfill(json=board)
         assert route.request.post_data_json == {'action': 'exit'}
@@ -286,6 +308,16 @@ def return_workflow(browser):
         body=f'<a referrerpolicy="origin" href="{edge}/?from=camera">Quản lý</a>'))
     page.goto(viewer)
     page.get_by_role('link', name='Quản lý').click()
+    expect(page.locator('#exit')).to_be_enabled()
+    assert navigation_cookies == ['']
+
+    stranger = browser.new_page()
+    stranger.route(edge + '/**', respond)
+    stranger.goto(edge)
+    expect(stranger.locator('#message')).to_contain_text('Hãy dùng trình duyệt đã mở chế độ Quản lý')
+    expect(stranger.locator('#exit')).to_be_hidden()
+    stranger.close()
+
     page.locator('#exit').click()
     expect(page.locator('#message')).to_contain_text('Chưa thể thực hiện')
     expect(page).to_have_url(edge + '/?from=camera')

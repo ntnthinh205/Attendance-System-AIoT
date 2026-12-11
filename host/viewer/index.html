@@ -100,6 +100,7 @@ const guidance = {
 let busy = false;
 let latest = null;
 let confirmedUntil = 0;
+let confirmedName = '';
 let lastCheckIn = '';
 let demoPresent = false;
 let demoAbsentSince = null;
@@ -132,28 +133,34 @@ function update(s) {
   const recognition = s.recognition;
   const device = s.device;
   const demo = s.manager_demo;
-  updateAiDebug(face, stale);
-  const paused = (!stale && recognition?.event_status === 'manager_mode_paused') ||
-    (device?.mode && !['attendance','unavailable'].includes(device.mode));
+  const mode = device?.mode;
+  const pausedMatch = !stale && recognition?.event_status === 'manager_mode_paused';
+  const paused = mode && mode !== 'unavailable' ? mode !== 'attendance' : pausedMatch;
+  const ip = device?.local_ip;
+  const canOpenDevice = device?.wifi && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip || '');
   const active = !stale && !paused;
-  const demoCheckIn = demo && active && face?.faces === 1;
-  const eligible = !demo && active && face?.quality?.accepted && recognition?.source === 'edge';
+  const eligible = !demo && active && !pausedMatch && face?.quality?.accepted && recognition?.source === 'edge';
   const matched = eligible && recognition.status === 'matched';
   const unknown = eligible && recognition.status === 'unknown';
 
   const now = performance.now();
-  if (demo && active && face?.faces === 0) {
+  const demoScanning = demo && active && now >= confirmedUntil;
+  if (demoScanning && face?.faces === 0) {
     demoAbsentSince ??= now;
     if (now - demoAbsentSince >= 2000) demoPresent = false;
   } else {
     demoAbsentSince = null;
   }
-  const newDemoCheckIn = demoCheckIn && !demoPresent;
-  if (demoCheckIn) demoPresent = true;
+  const newDemoCheckIn = demoScanning && face?.faces === 1 && !demoPresent;
+  if (newDemoCheckIn) demoPresent = true;
   const newCheckIn = !demo && s.check_in && s.check_in !== lastCheckIn;
   if (newCheckIn) lastCheckIn = s.check_in;
-  if (newDemoCheckIn || newCheckIn) confirmedUntil = now + 3000;
-  const confirmed = now < confirmedUntil;
+  if (newDemoCheckIn || newCheckIn) {
+    confirmedName = newDemoCheckIn ? s.demo_name || 'Bạn' : s.check_in_name || '';
+    confirmedUntil = now + 3000;
+  }
+  const confirmed = !paused && now < confirmedUntil;
+  updateAiDebug(face, stale || confirmed);
 
   const preview = $('preview');
   const feedback = $('preview-feedback');
@@ -170,10 +177,13 @@ function update(s) {
 
   $('connection').hidden = !cameraOffline;
   text('connection', s.error || s.age > 2 ? 'Kiểm tra kết nối camera.' : 'Đang kết nối camera…');
-  drawBoxes(face, !active);
-  text('recognition', paused ? 'Đã tạm dừng điểm danh' :
-    demo && confirmed ? 'Bạn' : matched ? recognition.name : unknown ? 'Không xác định' : 'Camera điểm danh');
-  text('quality', paused ? '' : demo && confirmed ? 'Lượt này chỉ hiển thị trên màn hình.' :
+  $('guide').toggleAttribute('hidden', confirmed);
+  drawBoxes(face, !active || confirmed);
+  text('recognition', confirmed && confirmedName ? confirmedName : paused ? 'Đã tạm dừng điểm danh' :
+    matched ? recognition.name : unknown ? 'Không xác định' : 'Camera điểm danh');
+  const resumeHint = canOpenDevice ? 'Mở điều khiển tại chỗ và chọn “Thoát về điểm danh”.' :
+    'Phiên quản lý sẽ tự hết hạn nếu không có thao tác.';
+  text('quality', confirmed ? (demo ? 'Lượt này chỉ hiển thị trên màn hình.' : 'Đang tạm dừng quét.') : paused ? resumeHint :
     matched ? 'Đã nhận diện' : unknown ? 'Không tính vào điểm danh.' :
     stale ? 'Hãy chờ hình ảnh từ camera.' : guidance[face?.quality?.status] || 'Nhìn thẳng và đặt mặt vào khung.');
 
@@ -222,9 +232,9 @@ function update(s) {
   $('device').hidden = demo || !sync || stale;
   $('device').dataset.tone = tone;
   text('device', sync);
-  const ip = device?.local_ip;
-  $('manage').hidden = !(demo || (device?.wifi && /^\d{1,3}(\.\d{1,3}){3}$/.test(ip || '')));
-  if (!$('manage').hidden) $('manage').href = demo ? '/manager-preview' : 'http://' + ip + '/?from=camera';
+  $('manage').hidden = !(demo || canOpenDevice);
+  if (!$('manage').hidden) $('manage').href = demo && !(paused && canOpenDevice) ?
+    '/manager-preview' : 'http://' + ip + '/?from=camera';
 }
 
 async function refresh() {
