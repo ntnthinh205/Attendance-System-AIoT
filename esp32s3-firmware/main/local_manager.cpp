@@ -479,7 +479,9 @@ esp_err_t command(httpd_req_t *request) {
         close_mode(now,"Đã trở lại chế độ điểm danh.");
     } else if(action=="change" || action=="remove") {
         if(pending_change) { xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Retry the pending operation before submitting another change"); }
-        if(action=="change" && (current!=Mode::enrolling || !face_ready)) {
+        const char *kind=field(input,"kind");
+        const bool profile_edit=kind && !strcmp(kind,"update") && current==Mode::manager && delete_proof.empty();
+        if(action=="change" && !profile_edit && (current!=Mode::enrolling || !face_ready)) {
             xSemaphoreGive(mutex); wipe_password(input); cJSON_Delete(input); return error(request,"Capture a fresh employee face first");
         }
         if(action=="remove" && (delete_proof.empty() || now>=proof_until)) {
@@ -494,17 +496,18 @@ esp_err_t command(httpd_req_t *request) {
             cJSON_AddBoolToObject(payload,"confirmed",true);
             cJSON_AddStringToObject(payload,"delete_proof",delete_proof.c_str());
         } else {
-            const char *kind=field(input,"kind");
             cJSON_AddStringToObject(payload,"action",kind ? kind:"");
             const char *keys[]={"employee_id","expected_version","name","role","username","password"};
             for(const char *key:keys) {
                 auto *value=cJSON_GetObjectItemCaseSensitive(input,key);
                 if(value) cJSON_AddItemToObject(payload,key,cJSON_Duplicate(value,true));
             }
-            cJSON_AddStringToObject(payload,"model",EDGE_FACE_MODEL);
-            auto *vector=cJSON_CreateArray();
-            for(float value:enrollment) cJSON_AddItemToArray(vector,cJSON_CreateNumber(value));
-            cJSON_AddItemToObject(payload,"embedding",vector);
+            if(!profile_edit) {
+                cJSON_AddStringToObject(payload,"model",EDGE_FACE_MODEL);
+                auto *vector=cJSON_CreateArray();
+                for(float value:enrollment) cJSON_AddItemToArray(vector,cJSON_CreateNumber(value));
+                cJSON_AddItemToObject(payload,"embedding",vector);
+            }
         }
         path="/v2/manager/change";
     } else if(action=="retry") {

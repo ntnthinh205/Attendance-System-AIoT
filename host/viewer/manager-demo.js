@@ -86,9 +86,11 @@ const managerDemoRequest = (() => {
       return status();
     }
     const employee = employees.get(employee_id);
-    if (action === 'change' && mode === 'enrolling' && faceReady) {
-      const updating = kind === 'update' && employee && employee.version === expected_version;
-      const creating = kind === 'create' && !employee && expected_version === 0;
+    const editingProfile = kind === 'update' && mode === 'manager' && !deleteReady;
+    const enrolling = kind === 'create' && mode === 'enrolling' && faceReady;
+    if (action === 'change' && (editingProfile || enrolling)) {
+      const updating = editingProfile && employee?.version === expected_version;
+      const creating = enrolling && !employee && expected_version === 0;
       if (updating || creating) {
         employees.set(employee_id, {employee_id, name, role, version:expected_version + 1});
         enter('manager');

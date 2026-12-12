@@ -254,7 +254,7 @@ def logout(data, database_url, expected_device, *, model=LEGACY_MODEL):
 
 
 def change_employee(data, database_url, expected_device, fingerprint_key, threshold, margin, *, model=LEGACY_MODEL):
-    if data.action != 'delete' and data.model != model:
+    if data.model is not None and data.model != model:
         raise HTTPException(409, 'Face model differs from the configured gallery')
     payload = data.model_dump(exclude={'session_token', 'delete_proof'})
     content_hash = hmac.new(fingerprint_key, json.dumps(payload, sort_keys=True, separators=(',', ':'),
@@ -301,6 +301,10 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
         if data.action == 'update' and not target['recognition_enabled'] and (
                 target['role'] != 'manager' or data.role != 'manager'):
             raise HTTPException(409, 'The password-provisioned Manager must enroll a face before changing role')
+        if data.action == 'update' and data.embedding is not None and (
+                target['recognition_enabled'] or connection.execute('''SELECT 1 FROM attendance_facetemplate
+                    WHERE employee_id=%s LIMIT 1''', [target['id']]).fetchone()):
+            raise HTTPException(409, 'Profile edits cannot replace an existing face template')
         if data.action == 'delete':
             if (session['purpose'] != 'delete' or session['target_id'] != data.employee_id or
                     session['target_version'] != data.expected_version or session['challenge_expires_at'] <= now or
@@ -314,6 +318,10 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                 connection.execute('UPDATE auth_user SET is_active=FALSE WHERE id=%s', [target['user_id']])
             connection.execute("UPDATE attendance_devicemanagersession SET delete_proof_hash='',challenge_hash='' WHERE device_id=%s", [data.device_id])
             version = target['version'] + 1
+        elif data.action == 'update' and data.embedding is None:
+            version = target['version'] + 1
+            connection.execute('UPDATE attendance_employee SET name=%s,role=%s,version=%s WHERE id=%s',
+                               [data.name, data.role, version, target['id']])
         else:
             vector = normalized(data.embedding)
             others = connection.execute('''SELECT e.employee_id,t.embedding FROM attendance_employee e
@@ -332,28 +340,18 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                     [data.employee_id, data.name, data.role, user['id'], now]).fetchone()
                 connection.execute('''INSERT INTO attendance_employeeactivity (employee_id,valid_from,valid_to)
                     VALUES (%s,%s,NULL)''', [target['id'], now])
-                template_version, version = 1, 1
+                version = 1
             else:
-                active = connection.execute('''SELECT version FROM attendance_facetemplate
-                    WHERE employee_id=%s AND is_active''', [target['id']]).fetchone()
-                if not active and not target['recognition_enabled']:
-                    count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
-                        WHERE is_active AND recognition_enabled''').fetchone()['count']
-                    if count >= 50:
-                        raise EnrollmentConflict('gallery_full', 'The active gallery is limited to 50 templates')
-                    template_version, version = 1, target['version'] + 1
-                    connection.execute('''UPDATE attendance_employee SET name=%s,role=%s,version=%s,
-                        recognition_enabled=TRUE WHERE id=%s''', [data.name, data.role, version, target['id']])
-                elif not active or active['version'] >= 0xffffffff:
-                    raise HTTPException(409, 'Active template version is missing or exhausted')
-                else:
-                    template_version, version = active['version'] + 1, target['version'] + 1
-                    connection.execute('UPDATE attendance_facetemplate SET is_active=FALSE WHERE employee_id=%s AND is_active', [target['id']])
-                    connection.execute('UPDATE attendance_employee SET name=%s,role=%s,version=%s WHERE id=%s',
-                                       [data.name, data.role, version, target['id']])
+                count = connection.execute('''SELECT count(*) AS count FROM attendance_employee
+                    WHERE is_active AND recognition_enabled''').fetchone()['count']
+                if count >= 50:
+                    raise EnrollmentConflict('gallery_full', 'The active gallery is limited to 50 templates')
+                version = target['version'] + 1
+                connection.execute('''UPDATE attendance_employee SET name=%s,role=%s,version=%s,
+                    recognition_enabled=TRUE WHERE id=%s''', [data.name, data.role, version, target['id']])
             connection.execute('''INSERT INTO attendance_facetemplate
                 (employee_id,model,dimensions,embedding,version,is_active,created_at)
-                VALUES (%s,%s,512,%s,%s,TRUE,%s)''', [target['id'], model, vector, template_version, now])
+                VALUES (%s,%s,512,%s,1,TRUE,%s)''', [target['id'], model, vector, now])
         _, revision = publish_locked_gallery(connection, threshold, margin, model=model)
         result = {'operation_id': data.operation_id, 'employee_id': data.employee_id, 'version': version,
                   'status': 'committed', 'gallery_revision': revision, 'cache_applied': False}

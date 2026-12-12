@@ -14,7 +14,7 @@ Máy chủ giữ kết quả Unknown trong lịch sử nhận diện. Với các
 
 ## 3. Quản lý nhân viên tại chỗ
 
-Quản lý mở **Manager Mode** bằng xác thực khuôn mặt tại Edge hoặc tài khoản/mật khẩu Quản lý được kiểm tra qua HTTPS. Khi có kết nối máy chủ, quản lý có thể thêm, cập nhật hoặc ngừng hoạt động nhân viên. Thêm và cập nhật cần chụp khuôn mặt hợp lệ. Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng Quản lý. Máy chủ lưu thay đổi chính thức, sau đó Edge kiểm tra và áp dụng phiên bản thư viện khuôn mặt mới. Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng Manager Mode. Thiết bị trở lại chế độ điểm danh khi quản lý thoát hoặc sau 10 phút không thao tác theo amendment A3.
+Quản lý mở **Manager Mode** bằng xác thực khuôn mặt tại Edge hoặc tài khoản/mật khẩu Quản lý được kiểm tra qua HTTPS. Khi có kết nối máy chủ, quản lý có thể thêm, cập nhật hoặc ngừng hoạt động nhân viên. Thêm nhân viên cần chụp khuôn mặt hợp lệ. Sửa tên hoặc vai trò giữ nguyên mẫu khuôn mặt hiện có theo amendment A4. Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng Quản lý. Máy chủ lưu thay đổi chính thức, sau đó Edge kiểm tra và áp dụng phiên bản thư viện khuôn mặt mới. Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng Manager Mode. Thiết bị trở lại chế độ điểm danh khi quản lý thoát hoặc sau 10 phút không thao tác theo amendment A3.
 
 Từ trình xem USB, trang xác thực Quản lý mở trong cùng thẻ và hiển thị hình camera trực tiếp. Nút **Thoát về điểm danh** đưa người dùng về camera. Tùy chọn `--test-manager` trình diễn giao diện Quản lý trong thẻ trình duyệt khi phát hiện một khuôn mặt. ESP32-S3 vẫn điểm danh bằng thư viện hiện có. [Hướng dẫn chạy chế độ thử](SETUP.md#thu-che-do-quan-ly)
 

@@ -221,6 +221,14 @@ async function pollPreview() {
   setTimeout(pollPreview, document.hidden ? 1000 : 250);
 }
 
+function needsFaceCapture() {
+  return !editing || editing.recognition_enabled === false;
+}
+
+function canSaveEmployee() {
+  return needsFaceCapture() ? state.mode === 'enrolling' && state.face_ready : state.mode === 'manager';
+}
+
 function render(repeatNotice = false) {
   const {mode, face_ready, retry_pending, delete_ready} = state;
   const verifying = mode === 'authenticating' || mode === 'reauthenticating';
@@ -240,8 +248,9 @@ function render(repeatNotice = false) {
   $('editor').hidden = !showEditor;
   text('mode', deleting ? (delete_ready ? 'Ngừng hoạt động' : 'Xác thực lại') :
     verifying ? 'Xác thực quản lý' : 'Điểm danh tại chỗ');
-  const showCamera = Boolean(controlPrefix) || verifying || showEditor ||
-    (singlePageUsb ? mode !== 'connecting' : mode === 'attendance' && !fromViewer);
+  const showCamera = showEditor ? needsFaceCapture() :
+    Boolean(controlPrefix) || verifying ||
+      (singlePageUsb ? mode !== 'connecting' : mode === 'attendance' && !fromViewer);
   const showAttendance = mode === 'attendance';
   if (showAttendance && showCamera && state.check_in && state.check_in !== lastCheckIn) {
     lastCheckIn = state.check_in;
@@ -325,9 +334,9 @@ function render(repeatNotice = false) {
   $('remove').disabled = waiting || retry_pending;
   $('cancel-delete').hidden = !deleting || retry_pending;
   $('exit').hidden = mode === 'attendance' || mode === 'connecting';
-  $('capture').hidden = mode === 'enrolling';
+  $('capture').hidden = !needsFaceCapture() || mode === 'enrolling';
   $('capture').disabled = waiting || retry_pending;
-  $('save').hidden = mode !== 'enrolling' || !face_ready || retry_pending;
+  $('save').hidden = !canSaveEmployee() || retry_pending;
   $('save').disabled = waiting;
   $('new').disabled = waiting || retry_pending;
   $('refresh').disabled = waiting;
@@ -516,7 +525,7 @@ $('apply').onclick = () => command('apply');
 $('remove').onclick = () => save('remove');
 $('employee-form').onsubmit = event => {
   event.preventDefault();
-  if (state.mode !== 'enrolling' || !state.face_ready || state.retry_pending || locked) return;
+  if (!canSaveEmployee() || state.retry_pending || locked) return;
   const fields = {kind:editing ? 'update' : 'create', employee_id:$('employee-id').value,
     expected_version:editing?.version || 0, name:$('employee-name').value.trim(), role:$('employee-role').value};
   if (!fields.name) {

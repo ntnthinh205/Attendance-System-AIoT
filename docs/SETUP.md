@@ -345,8 +345,9 @@ Chọn **Mở chế độ quản lý**. Canh hai mắt theo vạch ngang như tr
 trái và các nút xác thực nằm bên phải. Đăng nhập bằng tài khoản/mật khẩu chỉ hiện khi URL
 của trang thiết bị có `debug=1`, ví dụ `/?debug=1` hoặc `/?from=camera&debug=1`.
 Tùy chọn này cần tài khoản Quản lý đã liên kết và trình duyệt tin cậy CA HTTPS
-của API. Biểu mẫu thêm và sửa nhân viên dùng cùng khung camera bên trái trên
-màn hình rộng. Chọn **Bắt đầu quét khuôn mặt** để chụp mẫu mới.
+của API. Khi thêm nhân viên hoặc đăng ký khuôn mặt lần đầu, chọn **Bắt đầu quét
+khuôn mặt** để chụp mẫu. Khi sửa tên hoặc vai trò của nhân viên đã đăng ký,
+chọn **Lưu nhân viên** để lưu thông tin và giữ mẫu khuôn mặt cũ theo amendment A4.
 Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng tài khoản Quản lý hoặc
 khuôn mặt của đúng Quản lý đang đăng nhập, cho đúng nhân viên và phiên
 bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,

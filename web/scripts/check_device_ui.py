@@ -81,6 +81,7 @@ def local_workflow(browser):
         elif action == 'change':
             changes.append(fields)
             if fields['kind'] == 'update':
+                assert board['mode'] == 'manager' and not board['face_ready']
                 # An earlier commit id must never be mistaken for this rejected edit.
                 board['message'] = 'Dữ liệu bị trùng hoặc đã thay đổi.'
             else:
@@ -179,19 +180,17 @@ def local_workflow(browser):
 
     page.set_viewport_size({'width': 1100, 'height': 800})
     page.get_by_role('button', name='Sửa', exact=True).first.click()
-    check_desktop_capture(page, '#editor')
+    expect(page.locator('#camera-preview')).to_be_hidden()
     expect(page.locator('#face-feedback')).to_be_hidden()
+    expect(page.locator('#capture')).to_be_hidden()
     expect(page.locator('#account-fields')).to_be_hidden()
     expect(page.locator('#employee-id')).to_have_value('NV-101')
-    page.locator('#capture').click()
-    expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
-    check_desktop_capture(page, '#editor')
-    board['face_ready'] = True
+    page.locator('#employee-name').fill('Lê Minh An Mới')
     page.locator('#save').click()
     expect(page.locator('#message')).to_contain_text('Dữ liệu bị trùng')
     expect(page.locator('#editor')).to_be_visible()
-    assert changes[1]['kind'] == 'update' and changes[1]['expected_version'] == 7
-    assert 'password' not in changes[1]
+    assert changes[1] == {'action': 'change', 'kind': 'update', 'expected_version': 7,
+                          'employee_id': 'NV-101', 'name': 'Lê Minh An Mới', 'role': 'employee'}
     capture(page, 'thiet-bi-06-sua-nhan-vien-desktop')
     page.set_viewport_size({'width': 360, 'height': 740})
     capture(page, 'thiet-bi-06-sua-nhan-vien')

@@ -107,3 +107,23 @@ requirement.
 - **Verification status:** Django system check and firmware build are run below.
   Automated session contract tests and real 10-minute idle expiry/attendance
   resumption remain to be verified.
+
+## A4 — Profile edits preserve face templates
+
+- **Amendment version** v1.3-A4, recorded 12 December 2026.
+- **Affected requirements** U002 (printed p. 17), F04 (p. 20), and AT03.
+  The user authorized saving employee profile changes within an authenticated
+  Local Manager session using the existing face template. This removes the
+  recapture step from routine edits, which can now be done without the
+  employee present.
+- **Scope** Manager face authentication (U007/F03/N16), new enrollment,
+  first-time face registration for the provisional Manager, delete
+  reauthentication, and the attendance pause (C11–C12) remain in force.
+  F05/C10 still require the server to publish updated employee metadata
+  and the device to apply the verified gallery. Existing and archived
+  template rows are preserved (C04–C05/C16).
+- **Traceability** The Local Manager form and firmware, `EmployeeChange`
+  and `change_employee` in `host/api`, the Manager protocol, and AT03.
+  Browser checks cover saving in Manager Mode without capture. PostgreSQL
+  integration checks compare the entire stored template row before and after
+  an edit, and cover version checks, idempotency, and gallery publication.

@@ -59,12 +59,17 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
 4. `/v2/manager/change` takes those credentials plus a stable `operation_id`,
    `action`, `employee_id`, and `expected_version`. Create requires version zero,
    `name`, `role`, `model: MBF_S8_V1`, a newly captured normalized 512-value
-   `embedding`, `username` and `password`. Update requires the current version,
-   name, role and a newly captured template; it never resets an account password.
+   `embedding`, `username` and `password`. Under amendment A4, updating an
+   enrolled employee requires the current version, name and role. Send the
+   profile update without `model` or `embedding`. First-time registration for
+   the provisional Manager uses `update` with both fields. The server rejects
+   a new template on an enrolled profile and accepts exact retries of already
+   committed operations. Deploy the API before using the new firmware editor.
    Related passwords are changed by their owner through the authenticated website.
    Duplicate IDs/accounts/faces, stale versions and over-capacity changes fail
-   without partial employee/template/account commits. Previous templates remain
-   archived. The actor cannot delete or demote their own session identity.
+   without partial employee/template/account commits. Edits preserve existing
+   template rows and archive history. The actor cannot delete or demote their
+   own session identity.
    HTTP 409 and 422 responses can include a fixed `code` for enrollment conflicts
    and field validation. Firmware displays local messages for recognized codes
    and falls back to the HTTP status category for older API responses.

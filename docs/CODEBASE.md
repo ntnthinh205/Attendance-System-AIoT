@@ -131,7 +131,8 @@ atomically; it cannot choose which person is the boss.
 
 For operational changes, authenticate a fresh Manager face at the board or use
 the HTTPS Server login form for an active linked Manager account, then capture
-the employee face for add/update. Delete requires confirmation and fresh
+the employee face for enrollment. Profile edits save name and role with the
+existing template under amendment A4. Delete requires confirmation and fresh
 reauthentication by the same Manager bound to the exact target/version. A session expires
 locally and on the server after 10 minutes idle per authorized amendment A3; status polling does not renew it.
 Offline CRUD cannot claim success. A database commit and an applied device cache

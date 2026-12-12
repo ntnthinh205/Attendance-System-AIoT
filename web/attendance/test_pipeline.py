@@ -702,17 +702,28 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(duplicate.json()['code'], 'duplicate_username')
         self.assertFalse(Employee.objects.filter(employee_id='unused-id').exists())
-        update=dict(credentials,operation_id='update-one',action='update',employee_id='new-worker',expected_version=1,
-                    name='Updated Worker',role='employee',model='MBF_S8_V1',embedding=vector(1))
-        duplicate = self.post_manager('change', update)
+        duplicate = self.post_manager('change', dict(change, operation_id='duplicate-face',
+                                                    employee_id='unused-id', username='unused-user', embedding=vector(1)))
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(duplicate.json()['code'], 'duplicate_face')
-        self.assertEqual(created.templates.count(),1)
-        self.assertEqual(self.post_manager('change',dict(update,embedding=vector(4))).status_code,200)
+        update=dict(credentials,operation_id='update-one',action='update',employee_id='new-worker',expected_version=1,
+                    name='Updated Worker',role='manager')
+        template = created.templates.values().get()
+        self.assertEqual(self.post_manager('change',dict(update,session_token='x'*43)).status_code,401)
+        self.assertEqual(self.post_manager('change',dict(update,embedding=vector(4))).status_code,422)
+        self.assertEqual(self.post_manager('change',dict(update,model='MBF_S8_V1',embedding=vector(4))).status_code,409)
+        response = self.post_manager('change', update)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(self.post_manager('change', update).json(), result)
+        self.assertFalse(result['cache_applied'])
+        member = GallerySnapshot.objects.get(pk=result['gallery_revision']).members['new-worker']
+        self.assertEqual(member, {'name': 'Updated Worker', 'role': 'manager', 'version': 2,
+                                  'template_version': template['version']})
         created.refresh_from_db()
-        self.assertEqual((created.version,created.name),(2,'Updated Worker'))
-        self.assertEqual(list(created.templates.order_by('version').values_list('is_active',flat=True)),[False,True])
-        self.assertEqual(self.post_manager('change',dict(update,operation_id='stale',embedding=vector(5))).status_code,409)
+        self.assertEqual((created.version,created.name,created.role),(2,'Updated Worker','manager'))
+        self.assertEqual(created.templates.values().get(), template)
+        self.assertEqual(self.post_manager('change',dict(update,operation_id='stale')).status_code,409)
 
     def test_delete_requires_confirmation_fresh_same_manager_and_preserves_history(self):
         self.assertEqual(self.send().status_code,201)

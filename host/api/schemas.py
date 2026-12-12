@@ -125,12 +125,14 @@ class EmployeeChange(ManagerRequest):
                                                    self.username, self.password)):
                 raise ValueError('Delete cannot change employee fields')
         else:
-            if any(value is None for value in (self.name, self.role, self.model, self.embedding)):
-                raise ValueError('Create/update requires name, role and a newly captured face template')
+            if self.name is None or self.role is None:
+                raise ValueError('Create/update requires name and role')
+            if (self.model is None) != (self.embedding is None) or (self.action == 'create' and self.embedding is None):
+                raise ValueError('Face enrollment requires both a model and a newly captured template')
             if (len(self.name.encode('utf-8')) > 319 or self.name != self.name.strip() or
                     any(ord(c) < 32 or ord(c) == 127 for c in self.name)):
                 raise PydanticCustomError('employee_name', 'Name must fit 319 UTF-8 bytes without surrounding whitespace or control characters')
-            if not .9 <= sum(value * value for value in self.embedding) <= 1.1:
+            if self.embedding is not None and not .9 <= sum(value * value for value in self.embedding) <= 1.1:
                 raise PydanticCustomError('employee_face', 'Face template must be normalized')
             if self.confirmed or self.delete_proof is not None:
                 raise ValueError('Deletion proof is only valid for delete')
