@@ -237,9 +237,17 @@ def local_workflow(browser):
     page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
     expect(page.locator('#camera-preview')).to_have_attribute('src', re.compile(r'^blob:' + re.escape(origin) + '/'))
     expect(page.locator('#attendance-result')).to_contain_text('Lê Minh An')
-    expect(page.locator('#attendance-sync')).to_contain_text('Chờ đồng bộ')
-    board.update(event_synced=True)
-    expect(page.locator('#attendance-sync')).to_have_text('Máy chủ đã lưu lượt nhận diện.')
+    expect(page.locator('#check-in')).to_be_hidden()
+    board.update(check_in='review-local', pending_events=1, wifi=True, syncing_events=True)
+    expect(page.locator('#check-in')).to_be_visible()
+    expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
+    expect(page.locator('#attendance-sync')).to_have_text('Đang đồng bộ · 1 lượt chờ')
+    expect(page.locator('#sync-track')).to_be_visible()
+    capture(page, 'local-attendance-confirmation')
+    board.update(syncing_events=False, pending_events=0, event_synced=True)
+    expect(page.locator('#sync-track')).to_be_hidden()
+    expect(page.locator('#attendance-sync')).to_have_text('Đã đồng bộ lượt này.')
+    expect(page.locator('#check-in')).to_be_hidden(timeout=4000)
     assert not errors, errors
     page.close()
 
@@ -274,12 +282,23 @@ def camera_workflow(browser):
     capture(page, 'camera-09-cho-dong-bo-gio')
     device.update(clock_ready=True, pending_events=1)
     result.update(event_status='saved', event_id='review-1')
-    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
+    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · 1 lượt chờ đồng bộ')
+    expect(page.locator('#sync-track')).to_be_hidden()
+    device.update(syncing_events=True)
+    status.update(check_in='review-1', check_in_name='Lê Minh An', face_age=3)
+    expect(page.locator('#check-in')).to_be_visible()
+    expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
+    expect(page.locator('#device')).to_have_text('Đang đồng bộ · 1 lượt chờ')
+    expect(page.locator('#sync-track')).to_be_visible()
     capture(page, 'camera-01-nhan-dien')
-    result.update(event_status='none', event_id='')
-    device.update(last_ack_id='review-1', pending_events=0)
+    device.update(last_ack_id='review-1', pending_events=0, syncing_events=False)
     expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
+    expect(page.locator('#sync-track')).to_be_hidden()
     capture(page, 'camera-02-da-dong-bo')
+    status.pop('check_in')
+    status['face_age'] = .1
+    expect(page.locator('#check-in')).to_be_hidden(timeout=4000)
+    result.update(event_status='none', event_id='')
     device.update(last_ack_id='another-event', local_ip='192.0.2.11')
     expect(page.locator('#manage')).to_have_attribute('href', 'http://192.0.2.11/?from=camera')
     expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
@@ -332,7 +351,7 @@ def camera_workflow(browser):
     status['device'] = device
     result.update(event_status='saved', event_id='review-4')
     expect(page.locator('#recognition')).to_have_text('Không xác định')
-    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · Chờ đồng bộ')
+    expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · 20 lượt chờ đồng bộ')
     status['age'] = 3
     expect(page.locator('#device')).to_be_hidden()
     expect(page.locator('#connection')).to_be_visible()
@@ -343,6 +362,7 @@ def camera_workflow(browser):
 
 def return_workflow(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740})
+    page.clock.install()
     viewer = 'http://127.0.0.1:8765'
     edge = 'http://192.0.2.10'
     page.context.add_cookies([{'name': 'edge_manager', 'value': 'owner', 'url': edge,
@@ -361,10 +381,12 @@ def return_workflow(browser):
             return route.fulfill(status=403, json={})
         if path == '/status':
             return route.fulfill(json=board)
+        if path == '/preview':
+            return route.fulfill(status=503)
         assert route.request.post_data_json == {'action': 'exit'}
         if fail_exit:
             return route.fulfill(status=409, json={})
-        board['mode'] = 'attendance'
+        board.update(mode='attendance', message='Đã trở lại chế độ điểm danh.')
         return route.fulfill(json=board)
 
     page.route(edge + '/**', respond)
@@ -395,6 +417,17 @@ def return_workflow(browser):
     page.locator('#exit').click()
     expect(page.locator('#start')).to_be_enabled()
     expect(page).to_have_url(edge + '/')
+    notice = page.locator('#message')
+    expect(notice).to_have_text('Đã trở lại chế độ điểm danh.')
+    expect(notice).to_be_visible()
+    expect(notice).to_have_css('position', 'fixed')
+    page.clock.fast_forward(4400)
+    expect(notice).to_be_visible()
+    page.clock.fast_forward(700)
+    expect(notice).to_be_hidden()
+    with page.expect_response(edge + '/status'):
+        page.clock.fast_forward(1100)
+    expect(notice).to_be_hidden()
     page.close()
 
 

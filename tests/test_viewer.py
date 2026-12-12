@@ -62,7 +62,8 @@ class Device:
             older = b64encode(bytes.fromhex('ffd8') + b'older' + bytes.fromhex('ffd9'))
             output = b'@CAMERA:' + older + b'\\n' + output + b'@CAMERA:!invalid!\\n'
         if bridge:
-            output += b'@DEVICE:' + json.dumps(dict(device_id='edge', wifi=True, local_ip='192.168.1.77', mode=board_mode)).encode() + b'\\n'
+            output += b'@DEVICE:' + json.dumps(dict(device_id='edge', wifi=True, local_ip='192.168.1.77',
+                                                    mode=board_mode, syncing_events=True, pending_events=1)).encode() + b'\\n'
         if Path(fixture+'.hybrid').exists():
             changed = Path(fixture+'.changed').exists()
             result = dict(status='matched', source='edge', name='Other Person' if changed else 'Edge Person',
@@ -121,7 +122,10 @@ class HttpTests(unittest.TestCase):
                     self.assertIn(b"window.managerUsbStreamUrl='/stream'", response.read())
                 status_request = urllib.request.Request(base + '/control/status', headers={'X-Local-Control':'1'})
                 with urlopen(status_request) as response:
-                    self.assertEqual(json.load(response)['mode'], 'attendance')
+                    status = json.load(response)
+                    self.assertEqual(status['mode'], 'attendance')
+                    self.assertTrue(status['syncing_events'])
+                    self.assertEqual(status['pending_events'], 1)
                     self.assertNotIn('Set-Cookie', response.headers)
                 headers = {'X-Local-Control':'1', 'Origin':base, 'Content-Type':'application/json'}
                 for update in ({'Origin':'http://192.168.1.77'}, {'Host':'unrelated.test'}, {'X-Local-Control':'0'}):
@@ -338,14 +342,13 @@ class HttpTests(unittest.TestCase):
             expect(page.locator('#manage')).to_be_visible()
             expect(page.locator('#preview-feedback')).to_be_hidden()
             count.write_text('1')
-            success = '✓ Điểm danh thành công'
-            expect(page.locator('#preview-feedback')).to_have_text(success)
-            expect(page.locator('#recognition')).to_have_text('Minh An')
+            expect(page.locator('#check-in')).to_be_visible()
+            expect(page.locator('#check-in-name')).to_have_text('Minh An')
             expect(page.locator('#guide')).to_be_hidden()
             expect(page.locator('#device')).to_be_hidden()
             with urlopen(base+'/status') as response:
                 self.assertEqual(json.load(response)['recognition']['status'], 'unavailable')
-            expect(page.locator('#preview-feedback')).to_be_hidden(timeout=5000)
+            expect(page.locator('#check-in')).to_be_hidden(timeout=5000)
             expect(page.locator('#guide')).to_be_visible()
             count.write_text('2')
             expect(page.locator('#preview-feedback')).to_be_hidden()
@@ -386,12 +389,12 @@ class HttpTests(unittest.TestCase):
             page.locator('#remove').click()
             expect(person).to_have_count(0)
             page.locator('#exit').click()
-            expect(page.locator('#preview-feedback')).to_have_text(success)
+            expect(page.locator('#check-in')).to_be_visible()
             expect(page.locator('#manage')).to_be_visible()
             Path(str(path)+'.unplug').touch()
             expect(page.locator('#connection')).to_be_visible()
-            expect(page.locator('#preview-feedback')).to_have_text(success)
-            expect(page.locator('#preview-feedback')).to_be_hidden(timeout=5000)
+            expect(page.locator('#check-in')).to_be_visible()
+            expect(page.locator('#check-in')).to_be_hidden(timeout=5000)
 
             normal = context.new_page()
             live = dict(age=0, face_age=0, face={'faces': 1, 'quality': {'accepted': True}},
@@ -403,10 +406,10 @@ class HttpTests(unittest.TestCase):
             expect(feedback).to_have_text('✓ Đã nhận diện: An')
             live.update(check_in='edge-event', check_in_name='An', face={'faces': 0},
                         recognition={'status': 'unavailable'})
-            expect(feedback).to_have_text(success)
-            expect(normal.locator('#recognition')).to_have_text('An')
+            expect(normal.locator('#check-in')).to_be_visible()
+            expect(normal.locator('#check-in-name')).to_have_text('An')
             expect(normal.locator('#guide')).to_be_hidden()
-            expect(feedback).to_be_hidden(timeout=5000)
+            expect(normal.locator('#check-in')).to_be_hidden(timeout=5000)
             expect(normal.locator('#guide')).to_be_visible()
             self.assertEqual(posts, [])
             request = urllib.request.Request(base+'/manager', data=b'{}')

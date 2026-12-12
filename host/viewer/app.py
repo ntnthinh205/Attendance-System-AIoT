@@ -307,11 +307,15 @@ def main():
                         status, data = 200, {
                             'mode': 'attendance',
                             'pending_events': telemetry.get('pending_events'),
+                            'wifi': telemetry.get('wifi'),
+                            'syncing_events': telemetry.get('syncing_events'),
                             'sync_error': telemetry.get('last_sync_error'),
                             'recognition_status': match.get('status'),
                             'recognition_name': match.get('name'),
                             'recognition_quality': quality.get('status'),
                             'event_status': match.get('event_status'),
+                            'check_in': match.get('event_id') if (
+                                match.get('status') == 'matched' and match.get('event_status') == 'saved') else None,
                             'event_synced': bool(match.get('event_id') and
                                                  match['event_id'] == telemetry.get('last_ack_id')),
                         }

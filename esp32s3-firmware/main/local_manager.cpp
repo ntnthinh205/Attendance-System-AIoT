@@ -40,6 +40,7 @@ struct {
     std::string status, name, quality, event_status, event_id;
     std::string sync_error, ack_id;
     int pending=0;
+    bool wifi=false, syncing=false;
 } attendance;
 bool cache_applied=false;
 Request remote;
@@ -220,12 +221,17 @@ cJSON *state() {
     if (current==Mode::attendance) {
         cJSON_AddBoolToObject(body,"evaluation_only",EDGE_MODEL_EVALUATION);
         cJSON_AddNumberToObject(body,"pending_events",attendance.pending);
+        cJSON_AddBoolToObject(body,"wifi",attendance.wifi);
+        cJSON_AddBoolToObject(body,"syncing_events",attendance.syncing);
         cJSON_AddStringToObject(body,"sync_error",attendance.sync_error.c_str());
         if (attendance.captured>attendance_after && esp_timer_get_time()-attendance.captured<4000000) {
             cJSON_AddStringToObject(body,"recognition_status",attendance.status.c_str());
             cJSON_AddStringToObject(body,"recognition_name",attendance.name.c_str());
             cJSON_AddStringToObject(body,"recognition_quality",attendance.quality.c_str());
             cJSON_AddStringToObject(body,"event_status",attendance.event_status.c_str());
+            if (attendance.status=="matched" && attendance.event_status=="saved" && !attendance.event_id.empty()) {
+                cJSON_AddStringToObject(body,"check_in",attendance.event_id.c_str());
+            }
             cJSON_AddBoolToObject(body,"event_synced",!attendance.event_id.empty() && attendance.event_id==attendance.ack_id);
         }
     }
@@ -631,12 +637,14 @@ void FrameObservation::report_attendance(const hybrid_core::Input &input, const 
     attendance.name=result.name;
     attendance.quality=input.quality_status;
 }
-void attendance_sync(int pending, const std::string &error, const std::string &ack_id) {
+void attendance_sync(int pending, const std::string &error, const std::string &ack_id, bool wifi, bool syncing) {
     if (!mutex) return;
     xSemaphoreTake(mutex,portMAX_DELAY);
     attendance.pending=pending;
     attendance.sync_error=error;
     attendance.ack_id=ack_id;
+    attendance.wifi=wifi;
+    attendance.syncing=syncing;
     xSemaphoreGive(mutex);
 }
 void tick(int64_t now) { if(mutex) { xSemaphoreTake(mutex,portMAX_DELAY); expire(now); xSemaphoreGive(mutex); } }

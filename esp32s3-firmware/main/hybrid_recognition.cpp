@@ -56,6 +56,7 @@ bool storage_ready = false;
 cJSON *events = nullptr;
 detection_queue::Queue image_events;
 std::string last_sync_error="none", last_ack_id;
+bool syncing_events=false;
 int64_t last_capture_latency_us=0;
 bool wifi_ready = false;
 bool sntp_ready = false;
@@ -386,11 +387,13 @@ void network_worker(void *) {
             if(!clock_ready() && now>=clock_at) { clock_at=now+5000000; sync_time(); }
             xSemaphoreTake(state_mutex,portMAX_DELAY);
             int legacy=events ? cJSON_GetArraySize(events):0;
-            bool pending=legacy>0 || image_events.size()>0;
+            const bool upload=(legacy>0 || image_events.size()>0) && now>=sync_at;
+            syncing_events=upload;
             xSemaphoreGive(state_mutex);
-            if(pending && now>=sync_at) {
+            if(upload) {
                 bool ok=legacy>0 ? sync_legacy_event():sync_image_event();
                 xSemaphoreTake(state_mutex,portMAX_DELAY);
+                syncing_events=false;
                 bool terminal=last_sync_error=="auth" || last_sync_error=="data" || last_sync_error=="id_conflict";
                 xSemaphoreGive(state_mutex);
                 sync_at=esp_timer_get_time()+(ok ? 2000000:terminal ? 30000000:2000000);
@@ -433,11 +436,13 @@ std::string save_event(const Result &result,const Input &input,const char *&stat
 void emit_device_status() {
     xSemaphoreTake(state_mutex,portMAX_DELAY);
     const int pending=events ? cJSON_GetArraySize(events)+static_cast<int>(image_events.size()):-1;
-    local_manager::attendance_sync(pending,last_sync_error,last_ack_id);
+    const bool wifi=connected();
+    local_manager::attendance_sync(pending,last_sync_error,last_ack_id,wifi,syncing_events);
     cJSON *output=cJSON_CreateObject();
     if(output) {
         cJSON_AddStringToObject(output,"device_id",device_id.c_str());
-        cJSON_AddBoolToObject(output,"wifi",connected());
+        cJSON_AddBoolToObject(output,"wifi",wifi);
+        cJSON_AddBoolToObject(output,"syncing_events",syncing_events);
         cJSON_AddBoolToObject(output,"clock_ready",clock_ready());
         cJSON_AddBoolToObject(output,"storage_ready",storage_ready && events && image_events.ready());
         cJSON_AddStringToObject(output,"mode",local_manager::mode());

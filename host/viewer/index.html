@@ -18,21 +18,28 @@ section{background:#fcfffd;border:1px solid var(--line);border-radius:20px;overf
 #preview-feedback{position:absolute;z-index:2;top:12px;left:12px;max-width:calc(100% - 24px);padding:8px 12px;border-radius:999px;background:#126653eF;color:white;font-weight:750;box-shadow:0 2px 14px #001a14a8}
 #preview-feedback[data-tone="warning"]{background:#815216ed}
 .preview.recognized{outline:3px solid #80ead0;outline-offset:-3px}
-.preview.success-pulse{animation:success-pulse .9s ease-out 1}
-@keyframes success-pulse{0%{box-shadow:inset 0 0 0 0 #80ead0cc}55%{box-shadow:inset 0 0 0 12px #80ead055}100%{box-shadow:inset 0 0 0 0 #80ead000}}
 #connection{position:absolute;inset:0;display:grid;place-items:center;padding:16px;color:white;background:#17362f;text-align:center}
 .result{padding:15px 16px 17px}
 h1{font-size:clamp(1.45rem,6vw,1.85rem);line-height:1.15;letter-spacing:-.035em;margin:0 0 6px;overflow-wrap:anywhere}
 p{margin:0;color:var(--muted)}
-#device{display:inline-block;margin-top:10px;border-radius:10px;padding:6px 10px;background:var(--soft);color:var(--ink);font-weight:650}
-#device[data-tone="warning"]{background:#fff0d6;color:#815216}
-#device[data-tone="error"]{background:#fae8ec;color:#a63045}
 #ai-debug{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#f7fbf9;color:var(--muted);font-size:.9rem}
 #ai-debug summary{color:var(--ink);font-weight:650;cursor:pointer}
 #ai-debug-data{margin:8px 0 0;white-space:pre-wrap;font:inherit;font-variant-numeric:tabular-nums}
 #manage{display:block;color:var(--accent);font-weight:700;margin-top:12px;padding:10px 0;min-height:44px}
 #manage:focus-visible{outline:3px solid #18785f;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.preview.success-pulse{animation:none}}
+.check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center;animation:check-in-enter .22s ease-out}
+.check-in-mark{display:grid;place-items:center;width:clamp(32px,10vw,54px);aspect-ratio:1;border-radius:50%;background:#9dedcd;color:#0b4032;font-size:clamp(1.25rem,5vw,2rem);font-weight:800}
+.check-in-title{font-size:clamp(.9rem,3vw,1.1rem);font-weight:700;color:#b9f1db}
+.check-in-name{font-size:clamp(1.55rem,6vw,2.7rem);line-height:1.08;letter-spacing:-.035em;overflow-wrap:anywhere}
+.check-in-note{font-size:.88rem;color:#d0eee2}
+@keyframes check-in-enter{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+.sync-status{display:grid;gap:8px;margin:10px 0 0;padding:12px 14px;border-radius:12px;background:#dff3e9;color:#154137;font-weight:700}
+.sync-status[data-tone="warning"]{background:#fff0d6;color:#754a12}
+.sync-status[data-tone="error"]{background:#fae8ec;color:#922c40}
+.sync-track{height:5px;border-radius:4px;overflow:hidden;background:#a8d7c8}
+.sync-track::before{content:'';display:block;width:42%;height:100%;border-radius:inherit;background:#12715a;animation:sync-sweep 1.15s ease-in-out infinite alternate}
+@keyframes sync-sweep{to{transform:translateX(138%)}}
+@media (prefers-reduced-motion:reduce){.check-in,.sync-track::before{animation:none}}
 </style>
 <main>
   <header>
@@ -52,11 +59,20 @@ p{margin:0;color:var(--muted)}
 </svg><svg id="boxes" viewBox="0 0 320 240" aria-hidden="true"></svg>
       <div id="preview-feedback" hidden aria-live="polite"></div>
       <div id="connection">Đang kết nối camera…</div>
+      <div class="check-in" id="check-in" role="status" hidden>
+        <span class="check-in-mark" aria-hidden="true">✓</span>
+        <span class="check-in-title">Điểm danh thành công</span>
+        <strong class="check-in-name" id="check-in-name"></strong>
+        <span class="check-in-note" id="check-in-note">Tạm dừng quét trong 3 giây</span>
+      </div>
     </div>
-    <div class="result" role="status">
+    <div class="result">
       <h1 id="recognition">Camera điểm danh</h1>
       <p id="quality">Nhìn thẳng và đặt mặt vào khung.</p>
-      <p id="device" hidden></p>
+      <div class="sync-status" id="device" role="status" hidden>
+        <span id="sync-label"></span>
+        <div class="sync-track" id="sync-track" aria-hidden="true" hidden></div>
+      </div>
     </div>
   </section>
   <details id="ai-debug" hidden>
@@ -101,6 +117,7 @@ let busy = false;
 let latest = null;
 let confirmedUntil = 0;
 let confirmedName = '';
+let confirmationTimer;
 let lastCheckIn = '';
 let demoPresent = false;
 let demoAbsentSince = null;
@@ -158,48 +175,61 @@ function update(s) {
   if (newDemoCheckIn || newCheckIn) {
     confirmedName = newDemoCheckIn ? s.demo_name || 'Bạn' : s.check_in_name || '';
     confirmedUntil = now + 3000;
+    clearTimeout(confirmationTimer);
+    confirmationTimer = setTimeout(() => {
+      $('check-in').hidden = true;
+      $('recognition').hidden = false;
+      $('quality').hidden = false;
+      $('guide').hidden = false;
+    }, 3000);
   }
-  const confirmed = !paused && now < confirmedUntil;
+  if (paused) confirmedUntil = 0;
+  const confirmed = now < confirmedUntil;
   updateAiDebug(face, stale || confirmed);
 
   const preview = $('preview');
   const feedback = $('preview-feedback');
-  preview.classList.toggle('recognized', matched || confirmed);
-  feedback.hidden = !confirmed && !matched && !unknown;
-  feedback.dataset.tone = unknown && !confirmed ? 'warning' : 'success';
-  text('preview-feedback', confirmed ? '✓ Điểm danh thành công' : matched ? `✓ Đã nhận diện: ${recognition.name}` :
+  preview.classList.toggle('recognized', matched);
+  feedback.hidden = confirmed || (!matched && !unknown);
+  feedback.dataset.tone = unknown ? 'warning' : 'success';
+  text('preview-feedback', matched ? `✓ Đã nhận diện: ${recognition.name}` :
     unknown ? 'Khuôn mặt chưa có trong danh sách' : '');
-  if (newDemoCheckIn || newCheckIn) {
-    preview.classList.remove('success-pulse');
-    void preview.offsetWidth;
-    preview.classList.add('success-pulse');
-  }
+  $('check-in').hidden = !confirmed;
+  text('check-in-name', confirmedName);
+  text('check-in-note', demo ? 'Lượt thử · Tạm dừng quét trong 3 giây' : 'Tạm dừng quét trong 3 giây');
 
   $('connection').hidden = !cameraOffline;
   text('connection', s.error || s.age > 2 ? 'Kiểm tra kết nối camera.' : 'Đang kết nối camera…');
   $('guide').toggleAttribute('hidden', confirmed);
   drawBoxes(face, !active || confirmed);
-  text('recognition', confirmed && confirmedName ? confirmedName : paused ? 'Đã tạm dừng điểm danh' :
+  $('recognition').hidden = confirmed;
+  $('quality').hidden = confirmed;
+  text('recognition', paused ? 'Đã tạm dừng điểm danh' :
     matched ? recognition.name : unknown ? 'Không xác định' : 'Camera điểm danh');
   const resumeHint = canOpenDevice ? 'Mở điều khiển tại chỗ và chọn “Thoát về điểm danh”.' :
     'Phiên quản lý sẽ tự hết hạn nếu không có thao tác.';
-  text('quality', confirmed ? (demo ? 'Lượt này chỉ hiển thị trên màn hình.' : 'Đang tạm dừng quét.') : paused ? resumeHint :
+  text('quality', paused ? resumeHint :
     matched ? 'Đã nhận diện' : unknown ? 'Không tính vào điểm danh.' :
     stale ? 'Hãy chờ hình ảnh từ camera.' : guidance[face?.quality?.status] || 'Nhìn thẳng và đặt mặt vào khung.');
 
-  if (!matched && !unknown) latest = null;
-  else {
-    const key = matched ? recognition.id || recognition.name : 'unknown';
-    const status = recognition.event_status;
-    const id = recognition.event_id;
-    if (latest?.key !== key || (['saved','queue_full','storage_error','clock_unready'].includes(status) &&
-        (latest.id !== id || latest.status !== status))) {
-      latest = {key, id, status, acknowledged:false};
+  if (newCheckIn) latest = {key:recognition?.id || confirmedName, id:s.check_in, status:'saved', acknowledged:false};
+  // The camera's face telemetry can expire during the firmware pause.
+  if (!confirmed) {
+    if (!matched && !unknown) latest = null;
+    else {
+      const key = matched ? recognition.id || recognition.name : 'unknown';
+      const status = recognition.event_status;
+      const id = recognition.event_id;
+      if (latest?.key !== key || (['saved','queue_full','storage_error','clock_unready'].includes(status) &&
+          (latest.id !== id || latest.status !== status))) {
+        latest = {key, id, status, acknowledged:false};
+      }
     }
-    if (latest.id && latest.id === device?.last_ack_id) latest.acknowledged = true;
   }
+  if (latest?.id && latest.id === device?.last_ack_id) latest.acknowledged = true;
   let sync = '';
   let tone = 'normal';
+  let syncing = false;
   const pending = device?.pending_events ?? recognition?.pending_events;
   if (latest?.status === 'queue_full') {
     sync = 'Hàng đợi đã đầy. Chưa lưu lượt nhận diện mới.';
@@ -210,11 +240,12 @@ function update(s) {
   } else if (latest?.status === 'clock_unready' || device?.clock_ready === false) {
     sync = 'Chưa có giờ chính xác để lưu.';
     tone = 'warning';
-  } else if (latest?.acknowledged) {
-    sync = 'Đã đồng bộ lượt này.';
-  } else if (device?.wifi === false) {
+  } else if (device?.wifi === false && (pending > 0 || !latest?.acknowledged)) {
     sync = pending > 0 ? `Mất mạng · ${pending} lượt chờ` : 'Mất kết nối mạng.';
     tone = 'warning';
+  } else if (device?.syncing_events && pending > 0) {
+    sync = `Đang đồng bộ · ${pending} lượt chờ`;
+    syncing = true;
   } else if (['auth', 'data', 'id_conflict'].includes(device?.last_sync_error)) {
     sync = 'Máy chủ từ chối đồng bộ. Bản ghi vẫn được giữ trên thiết bị.';
     tone = 'error';
@@ -224,14 +255,18 @@ function update(s) {
   } else if (device?.last_sync_error && device.last_sync_error !== 'none') {
     sync = 'Chưa đồng bộ được. Thiết bị sẽ gửi lại.';
     tone = 'warning';
-  } else if (latest?.status === 'saved') {
-    sync = 'Đã lưu tại thiết bị · Chờ đồng bộ';
+  } else if (latest?.acknowledged) {
+    sync = pending > 0 ? `Đã đồng bộ lượt này · ${pending} lượt chờ` : 'Đã đồng bộ lượt này.';
   } else if (pending > 0) {
-    sync = `${pending} lượt chờ đồng bộ`;
+    sync = latest?.status === 'saved' ? `Đã lưu tại thiết bị · ${pending} lượt chờ đồng bộ` :
+      `${pending} lượt chờ đồng bộ`;
+  } else if (latest?.status === 'saved') {
+    sync = 'Đã lưu tại thiết bị · Chờ xác nhận từ máy chủ';
   }
-  $('device').hidden = demo || !sync || stale;
+  $('device').hidden = demo || !sync || cameraOffline;
   $('device').dataset.tone = tone;
-  text('device', sync);
+  $('sync-track').hidden = !syncing;
+  text('sync-label', sync);
   $('manage').hidden = !(demo || canOpenDevice);
   if (!$('manage').hidden) $('manage').href = demo && !(paused && canOpenDevice) ?
     '/manager-preview' : 'http://' + ip + '/?from=camera';
