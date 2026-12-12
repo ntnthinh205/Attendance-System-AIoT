@@ -245,6 +245,36 @@ def main():
             # Loopback/custom headers are not Manager face authentication (N16).
             self.json_response(403, dict(error='Cần Manager Mode xác thực khuôn mặt và máy chủ khả dụng.'))
 
+        def usb_attendance(self, path, *, control_available):
+            if path != '/status':
+                return None
+            with lock:
+                now = time.monotonic()
+                telemetry = state['device']
+                if (not telemetry or telemetry.get('mode') != 'attendance'
+                        or now - state['device_received'] > 3):
+                    return None
+                match = state['match'] if now - state['match_received'] <= 4 else None
+                face = state['face'] if now - state['face_received'] <= 4 else None
+                check_in = recent_check_in(now)
+            match = match if match and match.get('source') == 'edge' else {}
+            quality = (face or {}).get('quality') or {}
+            event_id = match.get('event_id') or check_in.get('check_in')
+            return {
+                'mode': 'attendance',
+                'control_available': control_available,
+                'pending_events': telemetry.get('pending_events'),
+                'wifi': telemetry.get('wifi'),
+                'syncing_events': telemetry.get('syncing_events'),
+                'sync_error': telemetry.get('last_sync_error'),
+                'recognition_status': match.get('status'),
+                'recognition_name': match.get('name'),
+                'recognition_quality': quality.get('status'),
+                'event_status': match.get('event_status'),
+                **check_in,
+                'event_synced': bool(event_id and event_id == telemetry.get('last_ack_id')),
+            }
+
         def relay_control(self, path):
             authority = f'{args.host}:{self.server.server_port}'
             origins = self.headers.get_all('Origin', [])
@@ -255,17 +285,15 @@ def main():
 
             with lock:
                 now = time.monotonic()
-                telemetry = state['device']
-                reported_address = telemetry.get('local_ip') if (
-                    telemetry and telemetry.get('wifi') and now - state['device_received'] <= 3) else None
-                match = state['match'] if now - state['match_received'] <= 4 else None
-                face = state['face'] if now - state['face_received'] <= 4 else None
-                check_in = recent_check_in(now)
+                telemetry = (state['device'] or {}) if now - state['device_received'] <= 3 else {}
+                reported_address = telemetry.get('local_ip') if telemetry.get('wifi') else None
             try:
                 address = ipaddress.IPv4Address(reported_address)
             except ipaddress.AddressValueError:
                 address = None
             if address is None or not any(address in network for network in LAN_NETWORKS):
+                if fallback := self.usb_attendance(path, control_available=False):
+                    return self.json_response(200, fallback)
                 return self.json_response(503, {'error': 'Đang chờ thiết bị kết nối Wi-Fi.'})
             address = str(address)
 
@@ -308,24 +336,12 @@ def main():
                         status, data = device_request(address, path, replacement, body)
                 else:
                     status, data = device_request(address, path, token, body) if token else (403, {})
-                    if path == '/status' and status == 403 and telemetry.get('mode') == 'attendance':
-                        match = match or {}
-                        quality = (face or {}).get('quality') or {}
-                        status, data = 200, {
-                            'mode': 'attendance',
-                            'pending_events': telemetry.get('pending_events'),
-                            'wifi': telemetry.get('wifi'),
-                            'syncing_events': telemetry.get('syncing_events'),
-                            'sync_error': telemetry.get('last_sync_error'),
-                            'recognition_status': match.get('status'),
-                            'recognition_name': match.get('name'),
-                            'recognition_quality': quality.get('status'),
-                            'event_status': match.get('event_status'),
-                            **check_in,
-                            'event_synced': bool(match.get('event_id') and
-                                                 match['event_id'] == telemetry.get('last_ack_id')),
-                        }
+                    if status in (403, 502, 503, 504):
+                        if fallback := self.usb_attendance(path, control_available=status == 403):
+                            return self.json_response(200, fallback)
             except (OSError, HTTPException, ValueError):
+                if fallback := self.usb_attendance(path, control_available=False):
+                    return self.json_response(200, fallback)
                 # Keep the board-issued cookie if the command reply was lost after delivery.
                 return self.json_response(502, {'error': 'Chưa nhận được phản hồi từ thiết bị.'}, replacement)
             return self.json_response(status, data, replacement)

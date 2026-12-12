@@ -34,6 +34,8 @@ def edge(address, path, token, body=None):
         return 'a'*48 if board_mode == 'attendance' or token == 'a'*48 else None
     if token != 'a'*48:
         return 403, {'error': 'Not the board session'}
+    if path == '/status' and Path(fixture+'.status-lost').exists():
+        raise TimeoutError('simulated LAN outage')
     if path == '/manager':
         assert json.loads(body) == {'action':'start'}
         board_mode = 'authenticating'
@@ -62,8 +64,12 @@ class Device:
             older = b64encode(bytes.fromhex('ffd8') + b'older' + bytes.fromhex('ffd9'))
             output = b'@CAMERA:' + older + b'\\n' + output + b'@CAMERA:!invalid!\\n'
         if bridge:
-            output += b'@DEVICE:' + json.dumps(dict(device_id='edge', wifi=True, local_ip='192.168.1.77',
-                                                    mode=board_mode, syncing_events=True, pending_events=1)).encode() + b'\\n'
+            wifi = not Path(fixture+'.wifi-off').exists()
+            acked = Path(fixture+'.acked').exists()
+            output += b'@DEVICE:' + json.dumps(dict(device_id='edge', wifi=wifi, local_ip='192.168.1.77',
+                                                    mode=board_mode, syncing_events=wifi and not acked,
+                                                    pending_events=0 if acked else 1,
+                                                    last_ack_id='edge-event' if acked else '')).encode() + b'\\n'
         if Path(fixture+'.hybrid').exists():
             changed = Path(fixture+'.changed').exists()
             result = dict(status='matched', source='edge', name='Other Person' if changed else 'Edge Person',
@@ -127,14 +133,52 @@ class HttpTests(unittest.TestCase):
                     self.assertTrue(status['syncing_events'])
                     self.assertEqual(status['pending_events'], 1)
                     self.assertNotIn('Set-Cookie', response.headers)
+                Path(str(path) + '.wifi-off').touch()
                 Path(str(path) + '.hybrid').touch()
                 for _ in range(20):
                     with urlopen(status_request, timeout=1) as response:
-                        if json.load(response).get('check_in') == 'edge-event':
+                        status = json.load(response)
+                        if status.get('check_in') == 'edge-event' and status.get('wifi') is False:
                             break
                     time.sleep(.1)
                 else:
-                    self.fail('The USB bridge did not publish the saved check-in')
+                    self.fail('The USB bridge did not publish the offline saved check-in')
+                self.assertEqual(status['recognition_status'], 'matched')
+                self.assertEqual(status['event_status'], 'saved')
+                self.assertEqual(status['pending_events'], 1)
+                self.assertFalse(status['control_available'])
+                self.assertFalse(status['event_synced'])
+                headers = {'X-Local-Control':'1', 'Origin':base, 'Content-Type':'application/json'}
+                request = urllib.request.Request(base + '/control/manager', data=b'{"action":"start"}', headers=headers)
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    urlopen(request, timeout=2)
+                self.assertEqual(exc.exception.code, 503)
+                Path(str(path) + '.wifi-off').unlink()
+                Path(str(path) + '.status-lost').touch()
+                lost_status_request = urllib.request.Request(
+                    base + '/control/status', headers={'X-Local-Control':'1', 'Cookie':'usb_edge_manager=' + 'a'*48})
+                for _ in range(20):
+                    with urlopen(lost_status_request, timeout=1) as response:
+                        status = json.load(response)
+                    if status['wifi']:
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail('The USB bridge did not receive new Wi-Fi status')
+                self.assertFalse(status['control_available'])
+                self.assertEqual(status['check_in'], 'edge-event')
+                Path(str(path) + '.status-lost').unlink()
+                Path(str(path) + '.acked').touch()
+                for _ in range(20):
+                    with urlopen(status_request, timeout=1) as response:
+                        status = json.load(response)
+                    if status['event_synced']:
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail('The USB bridge did not publish the matching server ACK')
+                self.assertEqual(status['pending_events'], 0)
+                self.assertTrue(status['control_available'])
                 Path(str(path) + '.changed').touch()
                 for _ in range(20):
                     with urlopen(status_request, timeout=1) as response:
@@ -146,7 +190,6 @@ class HttpTests(unittest.TestCase):
                     self.fail('The USB bridge did not receive the newer camera result')
                 self.assertEqual(status.get('check_in'), 'edge-event')
                 self.assertEqual(status.get('check_in_name'), 'Edge Person')
-                headers = {'X-Local-Control':'1', 'Origin':base, 'Content-Type':'application/json'}
                 for update in ({'Origin':'http://192.168.1.77'}, {'Host':'unrelated.test'}, {'X-Local-Control':'0'}):
                     request = urllib.request.Request(base + '/control/manager', data=b'{"action":"start"}',
                                                      headers={**headers, **update})

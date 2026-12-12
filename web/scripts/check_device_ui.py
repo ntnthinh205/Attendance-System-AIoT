@@ -457,6 +457,8 @@ def usb_single_page_workflow(browser):
     page = browser.new_page()
     viewer = 'http://127.0.0.1:8765'
     mode = 'attendance'
+    offline = False
+    acknowledged = False
     photo = BytesIO()
     Image.new('RGB', (320, 240), '#294d45').save(photo, 'JPEG')
     html = (ROOT / 'esp32s3-firmware/main/local_manager.html').read_text().replace(
@@ -473,7 +475,14 @@ def usb_single_page_workflow(browser):
         assert route.request.headers['x-local-control'] == '1'
         if path == '/control/manager':
             mode = {'start': 'authenticating', 'exit': 'attendance'}[route.request.post_data_json['action']]
-        return route.fulfill(json={'mode': mode})
+        status = {'mode': mode}
+        if offline:
+            status.update(wifi=False, control_available=False, pending_events=1,
+                          recognition_status='matched', recognition_name='Lê Minh An',
+                          check_in='offline-saved', check_in_name='Lê Minh An', event_status='saved')
+        elif acknowledged:
+            status.update(wifi=True, pending_events=0, event_synced=True)
+        return route.fulfill(json=status)
 
     page.route(viewer + '/**', control)
     page.goto(viewer + '/')
@@ -481,6 +490,17 @@ def usb_single_page_workflow(browser):
     page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
     frame = page.locator('#camera-preview')
     expect(frame).to_have_attribute('src', '/stream')
+    offline = True
+    expect(page.locator('#check-in')).to_be_visible()
+    expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
+    expect(page.locator('#sync-label')).to_have_text('Mất mạng · 1 lượt chờ')
+    expect(page.locator('#sync-track')).to_be_hidden()
+    expect(page.locator('#start')).to_be_disabled()
+    expect(frame).to_be_visible()
+    offline = False
+    acknowledged = True
+    expect(page.locator('#sync-label')).to_have_text('Đã đồng bộ lượt này.')
+    expect(page.locator('#start')).to_be_enabled()
     page.locator('#start').click()
     expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
     expect(frame).to_have_attribute('src', '/stream')

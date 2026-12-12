@@ -285,10 +285,10 @@ function render(repeatNotice = false) {
     clock_unready:'Chưa có giờ chính xác để lưu.'
   }[state.event_status];
   const pending = state.pending_events;
-  const offline = state.wifi === false && pending > 0;
+  const offline = state.wifi === false;
   const syncing = !eventNotice && !offline && state.syncing_events && pending > 0;
   const syncError = state.sync_error && state.sync_error !== 'none';
-  const sync = eventNotice || (offline ? `Mất mạng · ${pending} lượt chờ` :
+  const sync = eventNotice || (offline ? (pending > 0 ? `Mất mạng · ${pending} lượt chờ` : 'Mất mạng') :
     syncing ? `Đang đồng bộ · ${pending} lượt chờ` :
     syncError ? 'Chưa đồng bộ được. Các lượt đã lưu vẫn được giữ trên thiết bị.' :
     state.event_synced ? (pending > 0 ? `Đã đồng bộ lượt này · ${pending} lượt chờ` : 'Đã đồng bộ lượt này.') :
@@ -332,7 +332,9 @@ function render(repeatNotice = false) {
   text('instruction', delete_ready ? `Ngừng hoạt động ${deletion?.name || 'nhân viên đã chọn'}? Lịch sử vẫn được giữ.` :
     face_ready ? 'Đã thấy khuôn mặt. Chọn xác thực để tiếp tục.' : 'Nhìn thẳng vào camera của thiết bị.');
   $('start').hidden = mode !== 'attendance' && mode !== 'connecting';
-  $('start').disabled = waiting || mode !== 'attendance' || state.evaluation_only === true;
+  $('start').disabled = waiting || mode !== 'attendance' || state.evaluation_only === true || state.control_available === false;
+  text('start', state.control_available === false ?
+    'Mở chế độ quản lý khi kết nối lại' : 'Mở chế độ quản lý');
   $('verify').hidden = !verifying;
   $('verify').disabled = waiting || !face_ready;
   const passwordForm = $('password-login');

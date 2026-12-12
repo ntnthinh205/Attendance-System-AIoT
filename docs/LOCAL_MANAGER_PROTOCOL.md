@@ -132,8 +132,10 @@ The default USB command opens `http://127.0.0.1:8765/` for both modes and uses
 the viewer’s latest-frame MJPEG stream. Its loopback-only relay forwards status
 and Manager requests to the private address from fresh USB telemetry. The relay
 checks the literal local Host, the control header, and same-origin mutations.
-Only an explicit Manager start obtains a board-issued, browser-scoped cookie;
-an idle tab can show attendance from USB telemetry without claiming a session.
+Only an explicit Manager start obtains a board-issued, browser-scoped cookie.
+In Attendance Mode, fresh USB telemetry supplies recognition, saved check-ins
+and the sync queue when the LAN link is unavailable. Manager commands still
+require the LAN connection and the existing board authorization.
 The relay requests the cookie with `HEAD /` and `X-Local-Control: 1`, avoiding
 a full page download. Older firmware falls back to `GET /`. If the Manager
 start response is lost after the board issues the cookie, status polling can
