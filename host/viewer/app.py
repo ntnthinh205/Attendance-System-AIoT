@@ -99,6 +99,11 @@ def main():
     timestamps = deque(maxlen=120)
     stop = threading.Event()
 
+    def recent_check_in(now):
+        if state['check_in'] and now - state['check_in_received'] < 4:
+            return {key: state[key] for key in ('check_in', 'check_in_name')}
+        return {}
+
     def receive():
         last_error = None
         while not stop.is_set():
@@ -249,11 +254,13 @@ def main():
                 return self.json_response(403, {'error': 'Chỉ dùng điều khiển từ trang USB nội bộ.'})
 
             with lock:
+                now = time.monotonic()
                 telemetry = state['device']
                 reported_address = telemetry.get('local_ip') if (
-                    telemetry and telemetry.get('wifi') and time.monotonic() - state['device_received'] <= 3) else None
-                match = state['match'] if time.monotonic() - state['match_received'] <= 4 else None
-                face = state['face'] if time.monotonic() - state['face_received'] <= 4 else None
+                    telemetry and telemetry.get('wifi') and now - state['device_received'] <= 3) else None
+                match = state['match'] if now - state['match_received'] <= 4 else None
+                face = state['face'] if now - state['face_received'] <= 4 else None
+                check_in = recent_check_in(now)
             try:
                 address = ipaddress.IPv4Address(reported_address)
             except ipaddress.AddressValueError:
@@ -314,8 +321,7 @@ def main():
                             'recognition_name': match.get('name'),
                             'recognition_quality': quality.get('status'),
                             'event_status': match.get('event_status'),
-                            'check_in': match.get('event_id') if (
-                                match.get('status') == 'matched' and match.get('event_status') == 'saved') else None,
+                            **check_in,
                             'event_synced': bool(match.get('event_id') and
                                                  match['event_id'] == telemetry.get('last_ack_id')),
                         }
@@ -370,9 +376,7 @@ def main():
                 match = state['match']
                 match_age = time.monotonic()-state['match_received']
                 device = state['device'] if time.monotonic()-state['device_received'] <= 3 else None
-                if state['check_in'] and time.monotonic()-state['check_in_received'] <= 3:
-                    status['check_in'] = state['check_in']
-                    status['check_in_name'] = state['check_in_name']
+                status.update(recent_check_in(time.monotonic()))
             fresh = not status['error'] and status['age'] is not None and status['age'] <= 2 and status['face_age'] is not None and status['face_age'] <= 2
             status.update(recognition=dict(status='unavailable', reason='Cần firmware nhận diện tại Edge.'),
                           people=[], enrollment_enabled=False)

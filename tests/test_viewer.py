@@ -127,6 +127,25 @@ class HttpTests(unittest.TestCase):
                     self.assertTrue(status['syncing_events'])
                     self.assertEqual(status['pending_events'], 1)
                     self.assertNotIn('Set-Cookie', response.headers)
+                Path(str(path) + '.hybrid').touch()
+                for _ in range(20):
+                    with urlopen(status_request, timeout=1) as response:
+                        if json.load(response).get('check_in') == 'edge-event':
+                            break
+                    time.sleep(.1)
+                else:
+                    self.fail('The USB bridge did not publish the saved check-in')
+                Path(str(path) + '.changed').touch()
+                for _ in range(20):
+                    with urlopen(status_request, timeout=1) as response:
+                        status = json.load(response)
+                    if status.get('recognition_name') == 'Other Person':
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail('The USB bridge did not receive the newer camera result')
+                self.assertEqual(status.get('check_in'), 'edge-event')
+                self.assertEqual(status.get('check_in_name'), 'Edge Person')
                 headers = {'X-Local-Control':'1', 'Origin':base, 'Content-Type':'application/json'}
                 for update in ({'Origin':'http://192.168.1.77'}, {'Host':'unrelated.test'}, {'X-Local-Control':'0'}):
                     request = urllib.request.Request(base + '/control/manager', data=b'{"action":"start"}',

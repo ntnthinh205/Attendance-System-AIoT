@@ -27,7 +27,8 @@ p{margin:0;color:var(--muted)}
 #ai-debug-data{margin:8px 0 0;white-space:pre-wrap;font:inherit;font-variant-numeric:tabular-nums}
 #manage{display:block;color:var(--accent);font-weight:700;margin-top:12px;padding:10px 0;min-height:44px}
 #manage:focus-visible{outline:3px solid #18785f;outline-offset:2px}
-.check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center;animation:check-in-enter .22s ease-out}
+.check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center}
+.check-in.entering{animation:check-in-enter .22s ease-out}
 .check-in-mark{display:grid;place-items:center;width:clamp(32px,10vw,54px);aspect-ratio:1;border-radius:50%;background:#9dedcd;color:#0b4032;font-size:clamp(1.25rem,5vw,2rem);font-weight:800}
 .check-in-title{font-size:clamp(.9rem,3vw,1.1rem);font-weight:700;color:#b9f1db}
 .check-in-name{font-size:clamp(1.55rem,6vw,2.7rem);line-height:1.08;letter-spacing:-.035em;overflow-wrap:anywhere}
@@ -39,7 +40,7 @@ p{margin:0;color:var(--muted)}
 .sync-track{height:5px;border-radius:4px;overflow:hidden;background:#a8d7c8}
 .sync-track::before{content:'';display:block;width:42%;height:100%;border-radius:inherit;background:#12715a;animation:sync-sweep 1.15s ease-in-out infinite alternate}
 @keyframes sync-sweep{to{transform:translateX(138%)}}
-@media (prefers-reduced-motion:reduce){.check-in,.sync-track::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.check-in.entering,.sync-track::before{animation:none}}
 </style>
 <main>
   <header>
@@ -194,7 +195,13 @@ function update(s) {
   feedback.dataset.tone = unknown ? 'warning' : 'success';
   text('preview-feedback', matched ? `✓ Đã nhận diện: ${recognition.name}` :
     unknown ? 'Khuôn mặt chưa có trong danh sách' : '');
-  $('check-in').hidden = !confirmed;
+  const confirmation = $('check-in');
+  confirmation.hidden = !confirmed;
+  if (confirmed && (newDemoCheckIn || newCheckIn)) {
+    confirmation.classList.remove('entering');
+    void confirmation.offsetWidth;
+    confirmation.classList.add('entering');
+  }
   text('check-in-name', confirmedName);
   text('check-in-note', demo ? 'Lượt thử · Tạm dừng quét trong 3 giây' : 'Tạm dừng quét trong 3 giây');
 

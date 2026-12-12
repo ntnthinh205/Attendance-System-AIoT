@@ -37,7 +37,9 @@ std::string message="", committed_revision, last_operation;
 std::string enrollment_quality_status="no_face";
 struct {
     int64_t captured=0;
+    int64_t check_in_at=0;
     std::string status, name, quality, event_status, event_id;
+    std::string check_in_id, check_in_name;
     std::string sync_error, ack_id;
     int pending=0;
     bool wifi=false, syncing=false;
@@ -224,14 +226,16 @@ cJSON *state() {
         cJSON_AddBoolToObject(body,"wifi",attendance.wifi);
         cJSON_AddBoolToObject(body,"syncing_events",attendance.syncing);
         cJSON_AddStringToObject(body,"sync_error",attendance.sync_error.c_str());
-        if (attendance.captured>attendance_after && esp_timer_get_time()-attendance.captured<4000000) {
+        const int64_t now=esp_timer_get_time();
+        if (attendance.check_in_at>attendance_after && now-attendance.check_in_at<4000000) {
+            cJSON_AddStringToObject(body,"check_in",attendance.check_in_id.c_str());
+            cJSON_AddStringToObject(body,"check_in_name",attendance.check_in_name.c_str());
+        }
+        if (attendance.captured>attendance_after && now-attendance.captured<4000000) {
             cJSON_AddStringToObject(body,"recognition_status",attendance.status.c_str());
             cJSON_AddStringToObject(body,"recognition_name",attendance.name.c_str());
             cJSON_AddStringToObject(body,"recognition_quality",attendance.quality.c_str());
             cJSON_AddStringToObject(body,"event_status",attendance.event_status.c_str());
-            if (attendance.status=="matched" && attendance.event_status=="saved" && !attendance.event_id.empty()) {
-                cJSON_AddStringToObject(body,"check_in",attendance.event_id.c_str());
-            }
             cJSON_AddBoolToObject(body,"event_synced",!attendance.event_id.empty() && attendance.event_id==attendance.ack_id);
         }
     }
@@ -630,6 +634,11 @@ FrameObservation::~FrameObservation() { if(locked) xSemaphoreGive(mutex); }
 void FrameObservation::report_attendance(const hybrid_core::Input &input, const hybrid_core::Result &result,
                                          const char *event_status, const std::string &event_id) const {
     if (!locked || paused_) return;
+    if (result.status=="matched" && !event_id.empty() && !strcmp(event_status,"saved")) {
+        attendance.check_in_at=esp_timer_get_time();
+        attendance.check_in_id=event_id;
+        attendance.check_in_name=result.name;
+    }
     if (attendance.captured<=attendance_after || attendance.status!=result.status ||
         attendance.name!=result.name || strcmp(event_status,"none")) {
         attendance.event_status=event_status;

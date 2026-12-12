@@ -46,7 +46,8 @@ li small{display:block;color:var(--muted);font-size:.875rem}
 .guide.face-pulse{animation:face-pulse .8s ease-out 1}
 @keyframes face-pulse{0%{box-shadow:0 0 0 0 #80ead0cc}65%{box-shadow:0 0 0 12px #80ead055}100%{box-shadow:0 0 0 0 #80ead000}}
 #preview-note{padding:12px;text-align:center;color:white}
-.check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center;animation:check-in-enter .22s ease-out}
+.check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center}
+.check-in.entering{animation:check-in-enter .22s ease-out}
 .check-in-mark{display:grid;place-items:center;width:clamp(32px,10vw,54px);aspect-ratio:1;border-radius:50%;background:#9dedcd;color:#0b4032;font-size:clamp(1.25rem,5vw,2rem);font-weight:800}
 .check-in-title{font-size:clamp(.9rem,3vw,1.1rem);font-weight:700;color:#b9f1db}
 .check-in-name{font-size:clamp(1.55rem,6vw,2.7rem);line-height:1.08;letter-spacing:-.035em;overflow-wrap:anywhere}
@@ -58,7 +59,7 @@ li small{display:block;color:var(--muted);font-size:.875rem}
 .sync-track{height:5px;border-radius:4px;overflow:hidden;background:#a8d7c8}
 .sync-track::before{content:'';display:block;width:42%;height:100%;border-radius:inherit;background:#12715a;animation:sync-sweep 1.15s ease-in-out infinite alternate}
 @keyframes sync-sweep{to{transform:translateX(138%)}}
-@media (prefers-reduced-motion:reduce){.check-in,.sync-track::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.check-in.entering,.sync-track::before{animation:none}}
 #attendance-sync{margin-bottom:12px}
 @media (min-width:740px){
   main.capture-layout{max-width:860px}
@@ -252,9 +253,10 @@ function render(repeatNotice = false) {
     Boolean(controlPrefix) || verifying ||
       (singlePageUsb ? mode !== 'connecting' : mode === 'attendance' && !fromViewer);
   const showAttendance = mode === 'attendance';
-  if (showAttendance && showCamera && state.check_in && state.check_in !== lastCheckIn) {
+  const newCheckIn = showAttendance && showCamera && state.check_in && state.check_in !== lastCheckIn;
+  if (newCheckIn) {
     lastCheckIn = state.check_in;
-    confirmedName = state.recognition_name;
+    confirmedName = state.check_in_name ?? state.recognition_name;
     clearTimeout(confirmationTimer);
     confirmationTimer = setTimeout(() => {
       confirmedName = '';
@@ -265,7 +267,13 @@ function render(repeatNotice = false) {
   }
   const confirmed = showAttendance && showCamera && Boolean(confirmedName);
   text('check-in-name', confirmedName);
-  $('check-in').hidden = !confirmed;
+  const confirmation = $('check-in');
+  confirmation.hidden = !confirmed;
+  if (confirmed && newCheckIn) {
+    confirmation.classList.remove('entering');
+    void confirmation.offsetWidth;
+    confirmation.classList.add('entering');
+  }
   $('guide').classList.toggle('confirmed', confirmed);
   const outcome = state.evaluation_only ? 'Bản đánh giá chỉ xem camera, không lưu điểm danh.' :
     state.recognition_status === 'matched' ? `Đã nhận diện: ${state.recognition_name}` :

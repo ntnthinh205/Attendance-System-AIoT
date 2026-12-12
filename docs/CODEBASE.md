@@ -101,7 +101,9 @@ partition map. Do not move private files just because code was reorganized.
    check-in, the device pauses attendance scanning for three seconds. Frames
    captured during that pause do not count toward the no-face interval.
    The local page and USB viewer display the saved person's name for three
-   seconds after observing the check-in. Upload feedback uses the device's
+   seconds after observing a new saved Detection ID. The confirmation uses
+   the saved name even if a newer camera result arrives before the browser
+   polls. Upload feedback uses the device's
    `syncing_events` telemetry for its progress animation and the matching
    Detection ID acknowledgement for server confirmation.
 4. If capture time is ready and the bounded queue has space, the board stores the

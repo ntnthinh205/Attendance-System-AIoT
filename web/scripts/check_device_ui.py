@@ -29,6 +29,15 @@ def check_desktop_capture(page, panel_selector):
     assert panel['x'] > preview['x'] + preview['width']
 
 
+def watch_check_in_animations(page):
+    page.evaluate("""() => {
+        window.checkInAnimations = 0;
+        document.getElementById('check-in').addEventListener('animationstart', event => {
+            if (event.animationName === 'check-in-enter') window.checkInAnimations++;
+        });
+    }""")
+
+
 def local_workflow(browser):
     page = browser.new_page(viewport={'width': 360, 'height': 740}, locale='vi-VN')
     origin = 'http://edge.review'
@@ -237,16 +246,24 @@ def local_workflow(browser):
     expect(page.locator('#camera-preview')).to_have_attribute('src', re.compile(r'^blob:' + re.escape(origin) + '/'))
     expect(page.locator('#attendance-result')).to_contain_text('Lê Minh An')
     expect(page.locator('#check-in')).to_be_hidden()
+    watch_check_in_animations(page)
     board.update(check_in='review-local', pending_events=1, wifi=True, syncing_events=True)
     expect(page.locator('#check-in')).to_be_visible()
     expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
     expect(page.locator('#attendance-sync')).to_have_text('Đang đồng bộ · 1 lượt chờ')
     expect(page.locator('#sync-track')).to_be_visible()
+    page.wait_for_function('window.checkInAnimations === 1')
     capture(page, 'local-attendance-confirmation')
     board.update(syncing_events=False, pending_events=0, event_synced=True)
     expect(page.locator('#sync-track')).to_be_hidden()
     expect(page.locator('#attendance-sync')).to_have_text('Đã đồng bộ lượt này.')
     expect(page.locator('#check-in')).to_be_hidden(timeout=4000)
+    expect(page.locator('#attendance-result')).to_contain_text('Lê Minh An')
+    assert page.evaluate('window.checkInAnimations') == 1
+    board.update(check_in='review-local-second', check_in_name='Lê Minh An',
+                 recognition_status='unavailable', recognition_name='')
+    page.wait_for_function('window.checkInAnimations === 2')
+    expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
     assert not errors, errors
     page.close()
 
@@ -283,14 +300,20 @@ def camera_workflow(browser):
     result.update(event_status='saved', event_id='review-1')
     expect(page.locator('#device')).to_have_text('Đã lưu tại thiết bị · 1 lượt chờ đồng bộ')
     expect(page.locator('#sync-track')).to_be_hidden()
+    watch_check_in_animations(page)
     device.update(syncing_events=True)
     status.update(check_in='review-1', check_in_name='Lê Minh An', face_age=3)
     expect(page.locator('#check-in')).to_be_visible()
     expect(page.locator('#check-in-name')).to_have_text('Lê Minh An')
     expect(page.locator('#device')).to_have_text('Đang đồng bộ · 1 lượt chờ')
     expect(page.locator('#sync-track')).to_be_visible()
+    page.wait_for_function('window.checkInAnimations === 1')
     capture(page, 'camera-01-nhan-dien')
-    device.update(last_ack_id='review-1', pending_events=0, syncing_events=False)
+    # Deliver the next saved ID while the first confirmation is still showing.
+    status['check_in'] = 'review-2'
+    result['event_id'] = 'review-2'
+    page.wait_for_function('window.checkInAnimations === 2')
+    device.update(last_ack_id='review-2', pending_events=0, syncing_events=False)
     expect(page.locator('#device')).to_have_text('Đã đồng bộ lượt này.')
     expect(page.locator('#sync-track')).to_be_hidden()
     capture(page, 'camera-02-da-dong-bo')
