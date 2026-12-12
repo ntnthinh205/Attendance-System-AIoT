@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First face enrollment</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f5f2; color: #182520; font: 1rem/1.5 system-ui, sans-serif; }
+  main { max-width: 48rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1 { margin: 0 0 .25rem; font-size: clamp(1.6rem, 5vw, 2.3rem); letter-spacing: -.04em; }
+  p { margin: 0 0 1rem; }
+  .camera { position: relative; aspect-ratio: 4 / 3; background: #15221c; border-radius: .75rem; overflow: hidden; }
+  .camera img { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+  .guide { position: absolute; inset: 14% 28%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 100vw #0003; pointer-events: none; }
+  .guide::after { content: ''; position: absolute; top: 42%; inset-inline: 12%; border-top: 2px dashed #fff; }
+  .controls { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; margin-top: 1rem; }
+  button { background: #205840; color: #fff; border: 0; border-radius: .4rem; padding: .7rem 1.15rem; font: inherit; font-weight: 650; }
+  button:disabled { background: #d5ddd7; color: #46574c; }
+  button:focus-visible { outline: 3px solid #205840; outline-offset: 4px; }
+  #status { margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1>First face enrollment</h1>
+  <p>Face the camera alone from about 50 cm away. Center your face and line up your eyes with the dashed guide.</p>
+  <div class="camera">
+    <img id="camera" alt="Mirrored live view from the ESP32-S3 camera" hidden>
+    <div class="guide" aria-hidden="true"></div>
+  </div>
+  <div class="controls">
+    <button id="capture" type="button" disabled>Capture embedding</button>
+    <p id="status" role="status">Waiting for the ESP32-S3 camera…</p>
+  </div>
+</main>
+<script>
+  const camera = document.querySelector('#camera');
+  const button = document.querySelector('#capture');
+  const status = document.querySelector('#status');
+  let busy = false;
+
+  async function refresh() {
+    try {
+      const response = await fetch('state', {cache: 'no-store'});
+      if (!response.ok) throw new Error();
+      const state = await response.json();
+      camera.hidden = !state.camera;
+      if (state.camera) {
+        const source = 'data:image/jpeg;base64,' + state.camera;
+        if (camera.src !== source) camera.src = source;
+      } else {
+        camera.removeAttribute('src');
+      }
+      button.disabled = busy || state.phase !== 'ready';
+      if (status.textContent !== state.message) status.textContent = state.message;
+      if (state.phase === 'saved') return;
+    } catch {
+      camera.hidden = true;
+      camera.removeAttribute('src');
+      button.disabled = true;
+      if (status.textContent !== 'The local preview is disconnected.') {
+        status.textContent = 'The local preview is disconnected.';
+      }
+    }
+    setTimeout(refresh, 250);
+  }
+
+  button.addEventListener('click', async () => {
+    busy = true;
+    button.disabled = true;
+    try {
+      const response = await fetch('capture', {method: 'POST'});
+      if (!response.ok) status.textContent = 'Wait for a fresh frame and try again.';
+    } catch {
+      status.textContent = 'Could not start capture. Check the local preview.';
+    } finally {
+      busy = false;
+    }
+  });
+
+  refresh();
+</script>

@@ -10,15 +10,16 @@ ESP32-S3 is the SRS v1.3 board. Physical acceptance measurements are pending.
 | Component | Where it runs | Responsibility | Connection |
 |---|---|---|---|
 | Firmware | ESP32-S3 | Capture, quality, embedding, identity matching, presence, pending queue | Wi-Fi HTTPS to device API; USB diagnostics |
-| Local Manager page | Served by ESP32; opened in a LAN browser | Edge face or Server-verified Manager account authentication and employee management | Private LAN HTTP to the board; account password goes directly from browser to Server HTTPS |
+| Device attendance and Manager page | Served by ESP32; opened in a LAN browser | Live camera and attendance feedback; Edge face or Server-verified Manager authentication and employee management | Private LAN HTTP to the board; account password goes directly from browser to Server HTTPS |
 | Device API | Server computer | Validate uploads, canonical gallery, Manager authority and identity transactions | HTTPS 8766; PostgreSQL |
 | Attendance website | Server computer | Employee self-service, Manager history/corrections/audit/CSV | HTTPS 8000; same PostgreSQL |
 | Image deadline worker | Server computer | Delete expired private images while retaining metadata | Same PostgreSQL and private image directory |
-| USB viewer | Computer connected to board | Read-only camera and status. Optional Manager demo uses sample data | USB; loopback HTTP 8765 by default, loopback required for the demo |
+| USB viewer | Computer connected to board | Live camera plus loopback-only relay to the real device controls. Optional Manager demo uses sample data | USB, private LAN to ESP32, and browser loopback HTTP 8765 |
 | PostgreSQL | Docker on server computer in supplied setup | Canonical identities/templates, detections, attendance, accounts, corrections and audit | Host loopback 55432 to container 5432 |
 
-The laptop may host all computer-side components. The USB viewer is optional for
-attendance; it neither performs recognition nor holds the authoritative gallery.
+The laptop may host all computer-side components. The device page serves its
+own on-demand JPEG preview. The optional USB viewer neither performs recognition
+nor holds the authoritative gallery.
 It owns one USB serial reader and shares its latest-frame MJPEG stream with both
 the Attendance Preview and a Manager page opened from that viewer.
 The ESP32 never connects directly to PostgreSQL. A browser does not run the model.

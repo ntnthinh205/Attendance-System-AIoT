@@ -154,7 +154,8 @@ admin tạm thời bằng lệnh triển khai tại máy chủ:
 
 Lệnh tạo tài khoản `admin` không có quyền Django staff và Employee
 `initial-manager` chưa đăng ký khuôn mặt; mật khẩu ngẫu nhiên chỉ hiện một
-lần. Đăng nhập trang điều khiển tại chỗ bằng mật khẩu đó, chọn **Đăng ký khuôn
+lần. Mở trang điều khiển tại chỗ với `?debug=1` và đăng nhập bằng mật khẩu
+đó, chọn **Đăng ký khuôn
 mặt** cho `initial-manager`, rồi chụp khuôn mặt của chính người dùng. Employee
 này chưa được đưa vào gallery hoặc báo cáo điểm danh cho tới khi đăng ký thành
 công. Lệnh không sửa hoặc nhận diện lại các mẫu/nhân viên đã có.
@@ -251,6 +252,39 @@ The model selection covers U001/F01 and gallery/Manager compatibility under
 U002/U007, C02, C04–C05, C10–C12 and N16. The ESP32-S3 acceptance measurements
 under C01/C18, N01/N04/N06/N07, AT02 and AT05 require hardware.
 
+#### Capture an initial embedding over USB
+
+The standalone firmware uses the model selected in `face_model.json` and the
+same camera quality checks as the regular firmware. It sends one embedding
+to the capture tool over the board's USB Serial/JTAG port. It has no website,
+attendance, Manager session, or database operations. The resulting JSON is a
+private biometric file for your later setup, with the model version and 512
+normalized values. Creating the file does not activate a Manager account.
+
+Drain pending attendance before rebooting an active device. Stop the USB
+viewer or serial monitor and replace `/dev/ttyACM0` with the board's port.
+Use `app-flash` if the board already uses this project's partition layout.
+Build, flash, and capture from the repository root.
+
+```bash
+./run-local.sh firmware -B build-initial-enrollment -D INITIAL_ENROLLMENT=ON build
+./run-local.sh firmware -B build-initial-enrollment -p /dev/ttyACM0 app-flash
+.venv/bin/python -m host.gallery.capture_initial --port /dev/ttyACM0 --preview
+```
+
+The browser page shows a mirrored USB camera feed on localhost only. Face the
+camera alone from about 0.5 m, align your eyes with the guide, and select
+**Capture embedding**. Keep the terminal open while using the preview; press
+Ctrl+C when done. Omit `--preview` for terminal-only capture, or add
+`--no-browser` to open the printed preview URL yourself. The
+tool saves `var/initial-manager.embedding.json` with owner-only permissions.
+Use `--output` to choose another path. Existing files are preserved. Keep the
+file private and flash the regular firmware again when you finish. The tool
+reuses U001/F01 capture and inference under C02, checks for one valid face
+under C03, and preserves the configured model and vector format under C04–C05.
+On-board latency and recognition accuracy under N04/N07 require hardware
+verification.
+
 Khi cần nạp, kết nối thiết bị và tìm cổng bằng
 `.venv/bin/python -m serial.tools.list_ports`. Thay `/dev/ttyACM0` trong lệnh
 bằng cổng tìm được. Nếu Ubuntu từ chối quyền truy cập, có thể cấp quyền cho
@@ -287,9 +321,10 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 
 1. Kiểm tra API trả HTTP 200 ở `/health` và đăng nhập được bằng tài khoản
    Quản lý đã thiết lập.
-2. Khi thiết bị đã kết nối USB, mở trình xem và kiểm tra hình ảnh đang cập nhật.
+2. Mở IP nội bộ của ESP32-S3 và kiểm tra hình ảnh đang cập nhật. Trình xem
+   USB chỉ là tùy chọn khi cần kiểm tra qua cáp.
 3. Đứng trước camera với khuôn mặt đã đăng ký. ESP32-S3 nhận diện tại chỗ.
-   Nếu trình xem báo chưa có giờ chính xác (`clock_unready`), đợi thiết bị
+   Nếu trang thiết bị báo chưa có giờ chính xác, đợi thiết bị
    đồng bộ giờ trước khi lưu lượt điểm danh mới.
 4. Kiểm tra thông báo lưu trên thiết bị và chờ đồng bộ. Thiết bị giữ ảnh
    JPEG và dữ liệu lượt nhận diện trong hàng đợi PSRAM. Khi hàng đợi đầy,
@@ -301,12 +336,17 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 6. Kiểm tra giờ vào và giờ ra ước tính theo ngày chụp. Lượt không xác định
    và bản ghi cũ chưa có giờ chụp chỉ xuất hiện trong lịch sử nhận diện.
 
-Để quản lý nhân viên, chọn **Mở điều khiển tại chỗ** từ trình xem camera
-khi ESP32-S3 đã có IP Wi-Fi. Trang thiết bị mở trong cùng thẻ trình duyệt.
-Chọn **Mở chế độ quản lý**. Bạn có thể canh mặt theo hình trực tiếp và bấm
-**Xác thực khuôn mặt**, hoặc đăng nhập bằng tài khoản/mật khẩu đã liên kết với
-nhân viên có vai trò Quản lý. Đăng nhập mật khẩu cần trình duyệt tin cậy CA
-HTTPS của API. Thêm hoặc sửa nhân viên cần chụp khuôn mặt mới.
+Để quản lý nhân viên, mở IP nội bộ của ESP32-S3 hoặc chạy
+`./run-local.sh viewer --port /dev/ttyACM0` để dùng [trang USB](http://127.0.0.1:8765/).
+Trang USB giữ nguyên địa chỉ khi chuyển chế độ và chỉ chuyển tiếp lệnh điều khiển
+đến bo; việc xác thực khuôn mặt vẫn chạy trên ESP32-S3.
+Chọn **Mở chế độ quản lý**. Canh hai mắt theo vạch ngang như trên màn hình
+điểm danh, rồi bấm **Xác thực khuôn mặt**. Trên màn hình rộng, camera nằm bên
+trái và các nút xác thực nằm bên phải. Đăng nhập bằng tài khoản/mật khẩu chỉ hiện khi URL
+của trang thiết bị có `debug=1`, ví dụ `/?debug=1` hoặc `/?from=camera&debug=1`.
+Tùy chọn này cần tài khoản Quản lý đã liên kết và trình duyệt tin cậy CA HTTPS
+của API. Biểu mẫu thêm và sửa nhân viên dùng cùng khung camera bên trái trên
+màn hình rộng. Chọn **Bắt đầu quét khuôn mặt** để chụp mẫu mới.
 Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng tài khoản Quản lý hoặc
 khuôn mặt của đúng Quản lý đang đăng nhập, cho đúng nhân viên và phiên
 bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,
@@ -321,8 +361,8 @@ Nếu firmware cũ báo **Chế độ quản lý đang mở trên trình duyệt
 nhập trực tiếp địa chỉ IP của bo vào thanh địa chỉ trong đúng trình duyệt
 đã mở phiên Quản lý. Nếu không còn phiên trình duyệt đó, chờ phiên trên bo
 hết hạn rồi mở lại trang.
-Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình chờ trên
-trang thiết bị. Sau 10 phút không thao tác, thiết bị tự tiếp tục điểm danh.
+Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình camera điểm danh
+trên trang thiết bị. Sau 10 phút không thao tác, thiết bị tự tiếp tục điểm danh.
 Việc trang tự làm mới không kéo dài phiên.
 [Giao thức Quản lý tại chỗ](LOCAL_MANAGER_PROTOCOL.md)
 

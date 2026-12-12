@@ -13,7 +13,10 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
 1. `POST /v2/manager/challenge`: `device_id`, `purpose: login`. The Edge must pause
    attendance before authentication. Server returns a random 120-second challenge
    bound to the Edge's local IP origin.
-2. The Manager chooses either authentication method:
+2. The page shows face authentication by default. Opening the local device
+   page with `?debug=1` also shows the account form during authentication
+   or reauthentication. This flag controls form visibility for U007/F03.
+   Manager authorization and face verification under N16 are separate checks.
    - **Face:** capture and match a fresh, valid face against the complete canonical
      cache. Only an Edge Manager result may call `/v2/manager/authenticate`, with
      the challenge, `employee_id`, versions and `gallery_revision`. The Server
@@ -28,13 +31,11 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
      bearer credential. Passwords and session tokens never pass through the
      Edge's local HTTP command endpoint. Five failed attempts lock password login
      for five minutes; face login remains available.
-   When the control page is opened from the USB viewer, its preview subscribes to
+   When using the localhost console, its preview subscribes to
    the viewer's existing `/stream` MJPEG endpoint. The viewer keeps one exclusive
    USB serial reader and shares its latest JPEG frames among preview clients; the
    Manager page does not open another serial connection or poll the ESP32 for
-   snapshots. A page opened directly by device IP can still authenticate and
-   manage employees, but asks the operator to open it from the attached USB
-   viewer for live preview.
+   snapshots. The page opened directly by device IP uses its own LAN preview.
 3. `/v2/manager/employees` accepts `device_id`, `session_token` and returns active
    names, domain roles, recognition-enabled state, versions and usernames, without
    biometric data. A password-provisioned Manager with `recognition_enabled=false`
@@ -116,10 +117,25 @@ The LAN screen shows one task at a time on small displays. The browser-local
 confirms a server commit. The UI uses this action-scoped signal to close an edit
 or delete screen. `committed_revision` and `cache_applied` still describe snapshot
 state. Browser polling and the server API contracts are unchanged. The USB
-camera screen links to the device's LAN control page in the same tab.
-After a successful exit, the control page returns to the originating USB
-viewer when opened from its link. A directly opened firmware page returns
-to its idle screen.
+camera screen links to the device's LAN control page in the same tab. Opening
+the device IP directly shows the same-origin live preview and attendance feedback
+without the USB viewer. `GET /preview` requires the device-page cookie, the literal
+device host, and `X-Local-Control: 1`. It serves one recent JPEG on demand; preview
+frames are neither persisted nor served from detection history. Preview requests
+do not renew Manager sessions or affect attendance.
+The default USB command opens `http://127.0.0.1:8765/` for both modes and uses
+the viewer’s latest-frame MJPEG stream. Its loopback-only relay forwards status
+and Manager requests to the private address from fresh USB telemetry. The relay
+checks the literal local Host, the control header, and same-origin mutations.
+Only an explicit Manager start obtains a board-issued, browser-scoped cookie;
+an idle tab can show attendance from USB telemetry without claiming a session.
+The relay requests the cookie with `HEAD /` and `X-Local-Control: 1`, avoiding
+a full page download. Older firmware falls back to `GET /`. If the Manager
+start response is lost after the board issues the cookie, status polling can
+recover the same session without resending the command.
+The relay never authorizes a Manager itself or replays mutations. The password
+debug form remains available only on the direct device page. For existing device links, `?from=camera`
+still returns to USB diagnostics after exit; `?from=usb` stays on the device.
 
 The optional [USB Manager demo](SETUP.md#thu-che-do-quan-ly) runs on loopback
 and simulates the browser workflow using camera telemetry and tab-local sample

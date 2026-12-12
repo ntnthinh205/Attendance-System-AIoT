@@ -15,59 +15,63 @@ p.add_argument('--config', required=True)
 p.add_argument('--output', required=True)
 p.add_argument('--quality', required=True)
 p.add_argument('--model-config', type=Path)
+p.add_argument('--initial-enrollment', action='store_true')
 p.add_argument('--snapshot', required=True, type=Path,
                help='Canonical PostgreSQL snapshot exported by manage export_gallery')
 a = p.parse_args()
-config = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
+config = {}
+if not a.initial_enrollment and Path(a.config).exists():
+    config = json.loads(Path(a.config).read_text())
 output = Path(a.output)
 output.mkdir(parents=True, exist_ok=True)
-snapshot = a.snapshot
 model, artifact, threshold, margin, evaluation = read_model(a.model_config, config, for_device=True)
-binary = b''
-if not evaluation:
-    if not snapshot.exists():
-        raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
-    binary = snapshot.read_bytes()
-    policy = validate_canonical_snapshot(binary, model=model, require_manager=model != LEGACY_MODEL)
-    if struct.pack('<ff', *policy) != struct.pack('<ff', threshold, margin):
-        raise ValueError('Snapshot policy differs from configuration; export the canonical gallery again')
-(output/'edge_gallery.bin').write_bytes(binary)
+if not a.initial_enrollment:
+    binary = b''
+    if not evaluation:
+        if not a.snapshot.exists():
+            raise ValueError('Export the canonical gallery first: ./run-local.sh manage export_gallery')
+        binary = a.snapshot.read_bytes()
+        policy = validate_canonical_snapshot(binary, model=model, require_manager=model != LEGACY_MODEL)
+        if struct.pack('<ff', *policy) != struct.pack('<ff', threshold, margin):
+            raise ValueError('Snapshot policy differs from configuration; export the canonical gallery again')
+    (output/'edge_gallery.bin').write_bytes(binary)
 if artifact is not None:
     (output/'configured_face.espdl').write_bytes(artifact)
-keys = {'wifi_ssid':'', 'wifi_password':'', 'server_url':'', 'api_token':''}
 lines = ['#pragma once',
          f'#define EDGE_CUSTOM_MODEL {int(model != LEGACY_MODEL)}',
          f'static constexpr const char *EDGE_FACE_MODEL = "{model}";',
          f'static constexpr float EDGE_MODEL_THRESHOLD = {float(threshold).hex()}f;',
          f'static constexpr float EDGE_MODEL_MARGIN = {float(margin).hex()}f;',
          f'static constexpr bool EDGE_MODEL_EVALUATION = {str(evaluation).lower()};']
-for key, default in keys.items():
-    value = config.get(key, default)
-    if not isinstance(value, str) or '\0' in value or '\n' in value or '\r' in value:
-        raise ValueError(f'Invalid {key}')
-    lines.append(f'static constexpr const char *EDGE_{key.upper()} = {json.dumps(value)};')
-server = urlsplit(config.get('server_url', ''))
-if server.scheme not in ('https', 'http') or not server.hostname or server.username or server.password or server.query or server.fragment or server.path not in ('', '/'):
-    raise ValueError('server_url must be an HTTPS origin without credentials, path, query or fragment')
-if config['server_url'].endswith('/'):
-    raise ValueError('server_url must not end with a slash')
-if server.scheme == 'http' and config.get('allow_http_development') is not True:
-    raise ValueError('HTTPS is required; HTTP requires explicit allow_http_development=true and is not acceptance evidence')
-certificate = ''
-ca_path = config.get('server_ca_path', '')
-if not isinstance(ca_path, str) or any(c in ca_path for c in ('\0', '\n', '\r')):
-    raise ValueError('Invalid server_ca_path')
-if ca_path:
-    path = Path(ca_path)
-    if not path.is_absolute():
-        path = Path(a.config).resolve().parent / path
-    certificate = path.read_text(encoding='ascii')
-    if len(certificate) > 16384 or 'PRIVATE KEY' in certificate:
-        raise ValueError('server_ca_path must contain only bounded public CA certificates')
-    ssl.create_default_context(cadata=certificate)
-lines.append(f'static constexpr const char *EDGE_SERVER_CA_PEM = {json.dumps(certificate)};')
-if len(config.get('wifi_ssid', '').encode()) > 32 or len(config.get('wifi_password', '').encode()) > 63:
-    raise ValueError('Wi-Fi SSID/password too long')
+if not a.initial_enrollment:
+    keys = {'wifi_ssid':'', 'wifi_password':'', 'server_url':'', 'api_token':''}
+    for key, default in keys.items():
+        value = config.get(key, default)
+        if not isinstance(value, str) or '\0' in value or '\n' in value or '\r' in value:
+            raise ValueError(f'Invalid {key}')
+        lines.append(f'static constexpr const char *EDGE_{key.upper()} = {json.dumps(value)};')
+    server = urlsplit(config.get('server_url', ''))
+    if server.scheme not in ('https', 'http') or not server.hostname or server.username or server.password or server.query or server.fragment or server.path not in ('', '/'):
+        raise ValueError('server_url must be an HTTPS origin without credentials, path, query or fragment')
+    if config['server_url'].endswith('/'):
+        raise ValueError('server_url must not end with a slash')
+    if server.scheme == 'http' and config.get('allow_http_development') is not True:
+        raise ValueError('HTTPS is required; HTTP requires explicit allow_http_development=true and is not acceptance evidence')
+    certificate = ''
+    ca_path = config.get('server_ca_path', '')
+    if not isinstance(ca_path, str) or any(c in ca_path for c in ('\0', '\n', '\r')):
+        raise ValueError('Invalid server_ca_path')
+    if ca_path:
+        path = Path(ca_path)
+        if not path.is_absolute():
+            path = Path(a.config).resolve().parent / path
+        certificate = path.read_text(encoding='ascii')
+        if len(certificate) > 16384 or 'PRIVATE KEY' in certificate:
+            raise ValueError('server_ca_path must contain only bounded public CA certificates')
+        ssl.create_default_context(cadata=certificate)
+    lines.append(f'static constexpr const char *EDGE_SERVER_CA_PEM = {json.dumps(certificate)};')
+    if len(config.get('wifi_ssid', '').encode()) > 32 or len(config.get('wifi_password', '').encode()) > 63:
+        raise ValueError('Wi-Fi SSID/password too long')
 (output/'edge_settings.h').write_text('\n'.join(lines)+'\n')
 
 import math

@@ -92,6 +92,8 @@ void start_wifi() {
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &station);
+    // The LAN attendance preview needs prompt replies, not modem-sleep buffering.
+    esp_wifi_set_ps(WIFI_PS_NONE);
     esp_sntp_config_t clock_config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     clock_config.start=false;
     clock_config.wait_for_sync=false;
@@ -430,6 +432,8 @@ std::string save_event(const Result &result,const Input &input,const char *&stat
 }
 void emit_device_status() {
     xSemaphoreTake(state_mutex,portMAX_DELAY);
+    const int pending=events ? cJSON_GetArraySize(events)+static_cast<int>(image_events.size()):-1;
+    local_manager::attendance_sync(pending,last_sync_error,last_ack_id);
     cJSON *output=cJSON_CreateObject();
     if(output) {
         cJSON_AddStringToObject(output,"device_id",device_id.c_str());
@@ -443,7 +447,7 @@ void emit_device_status() {
             char address[32]; snprintf(address,sizeof(address),IPSTR,IP2STR(&info.ip));
             cJSON_AddStringToObject(output,"local_ip",address);
         }
-        cJSON_AddNumberToObject(output,"pending_events",events ? cJSON_GetArraySize(events)+static_cast<int>(image_events.size()):-1);
+        cJSON_AddNumberToObject(output,"pending_events",pending);
         cJSON_AddNumberToObject(output,"gallery_samples",gallery ? reinterpret_cast<Header *>(gallery)->count:0);
         cJSON_AddStringToObject(output,"last_sync_error",last_sync_error.c_str());
         cJSON_AddStringToObject(output,"last_ack_id",last_ack_id.c_str());
@@ -503,6 +507,7 @@ void worker(void *) {
                         }
                     }
                 }
+                observation.report_attendance(input,result,event_status,event_id);
             }
             unsigned samples=gallery ? reinterpret_cast<Header *>(gallery)->count:0;
             int pending=events ? cJSON_GetArraySize(events)+static_cast<int>(image_events.size()):-1;

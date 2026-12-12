@@ -1,6 +1,7 @@
 """Exercise the shipped local and USB interfaces at phone widths with simulated data."""
 
 import os
+import re
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
@@ -17,6 +18,15 @@ def capture(page, name):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert page.locator('html').get_attribute('lang') == 'vi'
     page.screenshot(path=ARTIFACTS / f'{name}.png', full_page=True, animations='disabled')
+
+
+def check_desktop_capture(page, panel_selector):
+    expect(page.locator('#alignment-guide')).to_be_visible()
+    preview = page.locator('#guide').bounding_box()
+    panel = page.locator(panel_selector).bounding_box()
+    assert abs(preview['width'] - 476) < 1 and abs(preview['height'] - 357) < 1
+    assert abs(panel['y'] - preview['y']) < 1
+    assert panel['x'] > preview['x'] + preview['width']
 
 
 def local_workflow(browser):
@@ -46,6 +56,9 @@ def local_workflow(browser):
             return route.fulfill(path=ROOT / 'esp32s3-firmware/main/local_manager.html', content_type='text/html')
         if path == '/status':
             return route.fulfill(json=board)
+        if path == '/preview':
+            assert route.request.headers['x-local-control'] == '1'
+            return route.fulfill(body=photo.getvalue(), content_type='image/jpeg')
         fields = route.request.post_data_json
         action = fields['action']
         assert route.request.headers['x-local-control'] == '1'
@@ -108,21 +121,39 @@ def local_workflow(browser):
     page.locator('#start').click()
     expect(page.locator('#verify')).to_be_disabled()
     expect(page.locator('#camera-preview')).to_be_visible()
+    expect(page.locator('#password-login')).to_be_hidden()
+    expect(page.locator('#manager-password')).to_be_disabled()
     page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
+    alignment = page.locator('#alignment-guide')
+    expect(alignment).to_be_visible()
+    expect(alignment.locator('path[d="M102 91H218"]')).to_have_count(1)
+    preview, panel = page.locator('#guide').bounding_box(), page.locator('#session').bounding_box()
+    assert abs(preview['width'] - 326) < 1
+    assert panel['y'] >= preview['y'] + preview['height']
     capture(page, 'thiet-bi-02-xac-thuc')
+    page.set_viewport_size({'width': 1100, 'height': 800})
+    check_desktop_capture(page, '#session')
+    capture(page, 'thiet-bi-02-xac-thuc-desktop')
+    page.set_viewport_size({'width': 360, 'height': 740})
     board['face_ready'] = True
     page.locator('#verify').click()
     expect(page.locator('#roster')).to_contain_text('Lê Minh An')
     expect(page.locator('#camera-preview')).to_be_hidden()
     expect(page.locator('#editor')).to_be_hidden()
     capture(page, 'thiet-bi-03-danh-sach')
+    page.set_viewport_size({'width': 1100, 'height': 800})
     page.locator('#new').click()
+    check_desktop_capture(page, '#editor')
+    expect(page.locator('#face-feedback')).to_be_hidden()
+    expect(page.locator('#save')).to_be_hidden()
     page.locator('#employee-id').fill('NV-102')
     page.locator('#employee-name').fill('Vũ Gia Hân')
     page.locator('#username').fill('gia-han')
     page.locator('#password').fill('1234567890')
     page.locator('#capture').click()
     expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
+    check_desktop_capture(page, '#editor')
+    expect(page.locator('#face-feedback')).to_contain_text('Đưa mặt lại gần camera hơn.')
     expect(page.locator('#save')).to_be_hidden()
     expect(page.locator('#capture-face')).to_have_count(0)
     board['face_ready'] = True
@@ -131,31 +162,41 @@ def local_workflow(browser):
     expect(page.locator('#message')).to_contain_text('Mật khẩu không được chỉ gồm chữ số')
     assert not changes
     page.locator('#password').fill('ChiLaMatKhauMau123')
+    capture(page, 'thiet-bi-04-them-desktop')
+    page.set_viewport_size({'width': 360, 'height': 740})
     capture(page, 'thiet-bi-04-them')
     page.locator('#save').click()
     expect(page.locator('#retry')).to_be_visible()
     assert changes[0]['kind'] == 'create' and changes[0]['expected_version'] == 0
     page.locator('#retry').click()
     expect(page.locator('#editor')).to_be_hidden()
+    expect(page.locator('#camera-preview')).to_be_hidden()
     expect(page.locator('#roster')).to_contain_text('Vũ Gia Hân')
     expect(page.locator('#apply')).to_be_visible()
     capture(page, 'thiet-bi-05-cho-dong-bo')
     page.locator('#apply').click()
     expect(page.locator('#apply')).to_be_hidden()
 
+    page.set_viewport_size({'width': 1100, 'height': 800})
     page.get_by_role('button', name='Sửa', exact=True).first.click()
+    check_desktop_capture(page, '#editor')
+    expect(page.locator('#face-feedback')).to_be_hidden()
     expect(page.locator('#account-fields')).to_be_hidden()
     expect(page.locator('#employee-id')).to_have_value('NV-101')
     page.locator('#capture').click()
     expect(page.locator('#capture-state')).to_contain_text('Đưa mặt lại gần camera hơn.')
+    check_desktop_capture(page, '#editor')
     board['face_ready'] = True
     page.locator('#save').click()
     expect(page.locator('#message')).to_contain_text('Dữ liệu bị trùng')
     expect(page.locator('#editor')).to_be_visible()
     assert changes[1]['kind'] == 'update' and changes[1]['expected_version'] == 7
     assert 'password' not in changes[1]
+    capture(page, 'thiet-bi-06-sua-nhan-vien-desktop')
+    page.set_viewport_size({'width': 360, 'height': 740})
     capture(page, 'thiet-bi-06-sua-nhan-vien')
     page.locator('#cancel').click()
+    expect(page.locator('#camera-preview')).to_be_hidden()
     delete_employee = page.locator('#roster').get_by_role('button', name='Ngừng hoạt động').first
     delete_employee.click()
     expect(page.locator('#message')).to_have_text(retry_message)
@@ -164,6 +205,8 @@ def local_workflow(browser):
     delete_employee.click()
     expect(page.locator('#mode')).to_have_text('Xác thực lại')
     expect(page.locator('#camera-preview')).to_be_visible()
+    expect(alignment).to_be_visible()
+    expect(page.locator('#password-login')).to_be_hidden()
     expect(page.locator('#remove')).to_be_hidden()
     board['face_ready'] = True
     page.locator('#verify').click()
@@ -175,6 +218,28 @@ def local_workflow(browser):
     expect(page.locator('#start')).to_be_enabled()
     expect(page.locator('#message')).to_have_text('Phiên đã hết hạn.')
     assert page.locator('#roster').inner_text() == ''
+
+    board.update(mode='authenticating', message='')
+    page.goto(origin + '/?debug=0')
+    expect(page.locator('#verify')).to_be_visible()
+    expect(page.locator('#password-login')).to_be_hidden()
+    page.goto(origin + '/?debug=1')
+    expect(page.locator('#password-login')).to_be_visible()
+    expect(page.locator('#manager-password')).to_be_enabled()
+    board['mode'] = 'reauthenticating'
+    expect(page.locator('#mode')).to_have_text('Xác thực lại')
+    expect(page.locator('#password-login')).to_be_visible()
+    board['mode'] = 'attendance'
+    expect(page.locator('#start')).to_be_enabled()
+    expect(page.locator('#password-login')).to_be_hidden()
+    board.update(recognition_status='matched', recognition_name='Lê Minh An', event_status='saved')
+    page.goto(origin + '/')
+    page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
+    expect(page.locator('#camera-preview')).to_have_attribute('src', re.compile(r'^blob:' + re.escape(origin) + '/'))
+    expect(page.locator('#attendance-result')).to_contain_text('Lê Minh An')
+    expect(page.locator('#attendance-sync')).to_contain_text('Chờ đồng bộ')
+    board.update(event_synced=True)
+    expect(page.locator('#attendance-sync')).to_have_text('Máy chủ đã lưu lượt nhận diện.')
     assert not errors, errors
     page.close()
 
@@ -333,6 +398,44 @@ def return_workflow(browser):
     page.close()
 
 
+def usb_single_page_workflow(browser):
+    page = browser.new_page()
+    viewer = 'http://127.0.0.1:8765'
+    mode = 'attendance'
+    photo = BytesIO()
+    Image.new('RGB', (320, 240), '#294d45').save(photo, 'JPEG')
+    html = (ROOT / 'esp32s3-firmware/main/local_manager.html').read_text().replace(
+        '<script>', "<script>window.managerControlPrefix='/control'; window.managerUsbStreamUrl='/stream';", 1)
+
+    def control(route):
+        nonlocal mode
+        path = urlparse(route.request.url).path
+        if path == '/':
+            return route.fulfill(body=html, content_type='text/html')
+        if path == '/stream':
+            return route.fulfill(body=photo.getvalue(), content_type='image/jpeg')
+        assert path in ('/control/status', '/control/manager')
+        assert route.request.headers['x-local-control'] == '1'
+        if path == '/control/manager':
+            mode = {'start': 'authenticating', 'exit': 'attendance'}[route.request.post_data_json['action']]
+        return route.fulfill(json={'mode': mode})
+
+    page.route(viewer + '/**', control)
+    page.goto(viewer + '/')
+    expect(page).to_have_url(viewer + '/')
+    page.wait_for_function("document.querySelector('#camera-preview').naturalWidth === 320")
+    frame = page.locator('#camera-preview')
+    expect(frame).to_have_attribute('src', '/stream')
+    page.locator('#start').click()
+    expect(page.locator('#mode')).to_have_text('Xác thực quản lý')
+    expect(frame).to_have_attribute('src', '/stream')
+    page.locator('#exit').click()
+    expect(page.locator('#start')).to_be_enabled()
+    expect(page).to_have_url(viewer + '/')
+    expect(frame).to_have_attribute('src', '/stream')
+    page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         executable = os.environ.get('CHROMIUM_EXECUTABLE')
@@ -340,5 +443,6 @@ if __name__ == '__main__':
         local_workflow(browser)
         camera_workflow(browser)
         return_workflow(browser)
+        usb_single_page_workflow(browser)
         browser.close()
-    print('PASS: local controls and return to attendance (360 px), camera feedback (320 px).')
+    print('PASS: local controls, camera feedback, and single-page USB launch.')

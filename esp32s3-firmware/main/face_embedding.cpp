@@ -1,13 +1,17 @@
 #include "face_embedding.h"
+#ifdef INITIAL_ENROLLMENT
+#include "initial_enrollment.h"
+#else
 #include "hybrid_recognition.h"
 #include "local_manager.h"
+#include <sys/time.h>
+#endif
 #include "face_quality_settings.h"
 #include "edge_settings.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <sys/time.h>
 #include "human_face_detect.hpp"
 #include "human_face_recognition.hpp"
 #include "img_converters.h"
@@ -62,21 +66,29 @@ void worker(void *)
     Frame frame;
     while (true) {
         if (!xQueueReceive(queue, &frame, portMAX_DELAY)) continue;
+#ifdef INITIAL_ENROLLMENT
+        if (!initial_enrollment_frame(frame.captured)) {
+#else
         if (hybrid_recognition_scan_paused(frame.captured)) {
+#endif
             free(frame.jpeg);
             continue;
         }
+#ifndef INITIAL_ENROLLMENT
         const int64_t start = esp_timer_get_time();
+#endif
         bool decoded = fmt2rgb888(frame.jpeg, frame.len, PIXFORMAT_JPEG, rgb);
         if (!decoded) { free(frame.jpeg); ESP_LOGW("face_ai", "JPEG decode failed"); continue; }
         dl::image::img_t img = {.data = rgb, .width = frame.width, .height = frame.height,
                                .pix_type = dl::image::DL_IMAGE_PIX_TYPE_RGB888};
         auto &faces = detector.run(img);
+#ifndef INITIAL_ENROLLMENT
         const int64_t detected = esp_timer_get_time();
         if (hybrid_recognition_scan_paused(frame.captured)) {
             free(frame.jpeg);
             continue;
         }
+#endif
         // Require exactly one person to avoid associating an embedding with the wrong person.
         dl::TensorBase *feat = nullptr;
         face_quality::Result quality;
@@ -97,14 +109,23 @@ void worker(void *)
 #endif
             }
         }
+#ifndef INITIAL_ENROLLMENT
         const int64_t finished = esp_timer_get_time();
+#endif
         float norm2 = 0;
+#ifdef INITIAL_ENROLLMENT
+        if (feat && feat->get_size() != 512) feat = nullptr;
+#endif
         if (feat) {
             const float *values = feat->get_element_ptr<float>();
             for (int i = 0; i < feat->get_size(); ++i) norm2 += values[i] * values[i];
             if (!std::isfinite(norm2) || norm2 < 0.9f || norm2 > 1.1f) feat = nullptr;
         }
         if (quality.accepted && !feat) { quality.accepted=false; quality.status="embedding_failed"; }
+#ifdef INITIAL_ENROLLMENT
+        initial_enrollment_result(feat ? feat->get_element_ptr<float>() : nullptr, quality.status);
+        free(frame.jpeg);
+#else
         if (!feat) { free(frame.jpeg); frame.jpeg=nullptr; frame.len=0; }
         hybrid_recognition_submit(feat ? feat->get_element_ptr<float>() : nullptr, feat ? feat->get_size() : 0,
                                   faces.empty(),quality.status,frame.jpeg,frame.len,frame.captured,frame.capture_ms);
@@ -130,6 +151,7 @@ void worker(void *)
                quality.laplacian_variance,quality.mean_luma,quality.clipped_ratio);
         fflush(stdout);
         funlockfile(stdout);
+#endif
     }
 }
 }
@@ -146,14 +168,25 @@ extern "C" void face_embedding_submit(const camera_fb_t *fb)
 {
     static int64_t last = 0;
     const int64_t now = esp_timer_get_time();
-    if (!queue || now - last < static_cast<int64_t>(local_manager::face_check_interval_us()) ||
+    if (!queue) return;
+#ifdef INITIAL_ENROLLMENT
+    const int64_t interval = 250000;
+#else
+    const int64_t interval = static_cast<int64_t>(local_manager::face_check_interval_us());
+#endif
+    if (now - last < interval ||
         fb->width != 320 || fb->height != 240 ||
         fb->format != PIXFORMAT_JPEG || uxQueueMessagesWaiting(queue)) return;
     int64_t captured=int64_t(fb->timestamp.tv_sec)*1000000+fb->timestamp.tv_usec;
-    if (captured<=0 || captured>now || now-captured>3000000 || hybrid_recognition_scan_paused(captured)) return;
-    last = now;
+    if (captured<=0 || captured>now || now-captured>3000000) return;
+#ifdef INITIAL_ENROLLMENT
+    const int64_t capture_ms = 0;
+#else
+    if (hybrid_recognition_scan_paused(captured)) return;
     timeval wall={}; gettimeofday(&wall,nullptr);
     int64_t capture_ms=wall.tv_sec>1700000000 ? int64_t(wall.tv_sec)*1000+wall.tv_usec/1000-(now-captured)/1000:0;
+#endif
+    last = now;
     Frame frame{static_cast<uint8_t *>(heap_caps_malloc(fb->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
                 fb->len, (uint16_t)fb->width, (uint16_t)fb->height,captured,capture_ms};
     if (!frame.jpeg) return;

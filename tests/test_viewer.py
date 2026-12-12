@@ -9,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -23,6 +24,22 @@ from unittest.mock import patch
 from host.viewer import app as camera_viewer
 fixture = sys.argv[sys.argv.index('--database')+1]
 demo = '--test-manager' in sys.argv
+bridge = Path(fixture+'.bridge').exists()
+board_mode = 'attendance'
+def edge(address, path, token, body=None):
+    global board_mode
+    assert address == '192.168.1.77'
+    if path == '/':
+        assert body is None
+        return 'a'*48 if board_mode == 'attendance' or token == 'a'*48 else None
+    if token != 'a'*48:
+        return 403, {'error': 'Not the board session'}
+    if path == '/manager':
+        assert json.loads(body) == {'action':'start'}
+        board_mode = 'authenticating'
+        if Path(fixture+'.lost-reply').exists():
+            raise TimeoutError('simulated lost Manager response')
+    return 200, {'mode':board_mode}
 class Device:
     in_waiting = 0
     def __init__(self, *a, **kw):
@@ -41,6 +58,11 @@ class Device:
             face['quality'] = dict(accepted=False, status='too_far')
         frame = b64encode(Path(fixture+'.jpg').read_bytes()) if demo else b'/9j/2Q=='
         output = b'@CAMERA:' + frame + b'\\n@FACE:' + json.dumps(face).encode() + b'\\n'
+        if not demo:
+            older = b64encode(bytes.fromhex('ffd8') + b'older' + bytes.fromhex('ffd9'))
+            output = b'@CAMERA:' + older + b'\\n' + output + b'@CAMERA:!invalid!\\n'
+        if bridge:
+            output += b'@DEVICE:' + json.dumps(dict(device_id='edge', wifi=True, local_ip='192.168.1.77', mode=board_mode)).encode() + b'\\n'
         if Path(fixture+'.hybrid').exists():
             changed = Path(fixture+'.changed').exists()
             result = dict(status='matched', source='edge', name='Other Person' if changed else 'Edge Person',
@@ -53,11 +75,84 @@ class Device:
         return output
     def close(self): pass
 with patch('host.viewer.app.serial.Serial', Device):
-    camera_viewer.main()
+    if bridge:
+        with patch('host.viewer.app.device_request', edge):
+            camera_viewer.main()
+    else:
+        camera_viewer.main()
 '''
 
 
 class HttpTests(unittest.TestCase):
+    def test_device_session_bootstrap_does_not_download_the_page(self):
+        from host.viewer.app import device_request
+
+        with patch('host.viewer.app.HTTPConnection') as connection:
+            client = connection.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.getheader.return_value = 'edge_manager=' + 'a' * 48 + '; HttpOnly'
+            self.assertEqual(device_request('192.168.1.77', '/', None), 'a' * 48)
+            client.request.assert_called_once_with('HEAD', '/', None, {'X-Local-Control': '1'})
+            response.read.assert_not_called()
+
+    def test_loopback_control_preserves_the_board_session_and_origin(self):
+        with tempfile.TemporaryDirectory() as directory, socket.socket() as sock:
+            path = Path(directory) / 'faces.json'
+            Path(str(path) + '.bridge').touch()
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+            sock.close()
+            base = f'http://127.0.0.1:{port}'
+            process = subprocess.Popen([sys.executable, '-c', FAKE, '--no-browser', '--http-port', str(port),
+                                        '--database', str(path)], cwd=ROOT, stdout=subprocess.DEVNULL)
+            try:
+                for _ in range(50):
+                    try:
+                        with urlopen(base + '/status', timeout=1) as response:
+                            if json.load(response)['device']:
+                                break
+                    except OSError:
+                        pass
+                    time.sleep(.1)
+                else:
+                    self.fail('Board telemetry unavailable')
+                with urlopen(base + '/') as response:
+                    self.assertIn(b"window.managerUsbStreamUrl='/stream'", response.read())
+                status_request = urllib.request.Request(base + '/control/status', headers={'X-Local-Control':'1'})
+                with urlopen(status_request) as response:
+                    self.assertEqual(json.load(response)['mode'], 'attendance')
+                    self.assertNotIn('Set-Cookie', response.headers)
+                headers = {'X-Local-Control':'1', 'Origin':base, 'Content-Type':'application/json'}
+                for update in ({'Origin':'http://192.168.1.77'}, {'Host':'unrelated.test'}, {'X-Local-Control':'0'}):
+                    request = urllib.request.Request(base + '/control/manager', data=b'{"action":"start"}',
+                                                     headers={**headers, **update})
+                    with self.assertRaises(urllib.error.HTTPError) as exc:
+                        urlopen(request, timeout=2)
+                    self.assertEqual(exc.exception.code, 403)
+                request = urllib.request.Request(base + '/control/manager', data=b'{"action":"start"}', headers=headers)
+                Path(str(path) + '.lost-reply').touch()
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    urlopen(request, timeout=2)
+                self.assertEqual(exc.exception.code, 502)
+                cookie = exc.exception.headers['Set-Cookie'].split(';', 1)[0]
+                self.assertIn('HttpOnly; SameSite=Strict; Path=/control', exc.exception.headers['Set-Cookie'])
+                # Another browser cannot claim the active session or send Manager commands.
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    urlopen(request, timeout=2)
+                self.assertEqual(exc.exception.code, 403)
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    urlopen(urllib.request.Request(base + '/control/manager', data=b'{"action":"verify"}',
+                                                   headers={**headers, 'Cookie':'usb_edge_manager=' + 'b'*48}), timeout=2)
+                self.assertEqual(exc.exception.code, 403)
+                status_request.add_header('Cookie', cookie)
+                with urlopen(status_request, timeout=2) as response:
+                    self.assertEqual(json.load(response)['mode'], 'authenticating')
+                    self.assertNotIn('Set-Cookie', response.headers)
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+
     def test_read_only_viewer_requires_edge_results_and_reconnects(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'faces.json'
@@ -107,7 +202,9 @@ class HttpTests(unittest.TestCase):
                         urlopen(base+'/stream', timeout=2) as manager_stream:
                     for stream in (attendance_stream, manager_stream):
                         self.assertIn('multipart/x-mixed-replace', stream.headers['Content-Type'])
-                        self.assertIn(b'\xff\xd8\xff\xd9', stream.read(256))
+                        packet = stream.read(256)
+                        self.assertIn(b'\xff\xd8\xff\xd9', packet)
+                        self.assertNotIn(b'older', packet)
                 with self.assertRaises(urllib.error.HTTPError) as vectors:
                     urlopen(base+'/face')
                 self.assertEqual(vectors.exception.code, 410)

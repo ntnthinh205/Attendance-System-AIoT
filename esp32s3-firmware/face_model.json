@@ -1,7 +1,3 @@
 {
-  "artifact": "../training/runs/capacity-large-verified/face_embedding.espdl",
-  "sha256": "2ca629e4a86f6b70f7b752a28adc3bae90c36d68ef40bcdc6ffe6425ac6bb1fa",
-  "threshold": 0.9747564196586609,
-  "margin": 0.04,
-  "evaluation_only": true
+  "artifact": null
 }

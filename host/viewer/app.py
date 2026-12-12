@@ -1,9 +1,9 @@
-"""Read-only USB camera viewer: python -m host.viewer --port /dev/ttyACM0."""
+"""USB attendance console: python -m host.viewer --port /dev/ttyACM0."""
 import argparse
 import base64
-import binascii
 import json
 import ipaddress
+import re
 import secrets
 from pathlib import Path
 from host.gallery.database import QUALITY_MESSAGES
@@ -14,10 +14,45 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.client import HTTPConnection, HTTPException
+from http.cookies import CookieError, SimpleCookie
 
 import serial
 
 PAGE = Path(__file__).with_name('index.html').read_bytes()
+LAN_NETWORKS = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+DEVICE_COOKIE = re.compile(r'[0-9a-f]{48}')
+
+
+def device_request(address, path, token, body=None):
+    headers = {'X-Local-Control': '1'}
+    if token:
+        headers['Cookie'] = f'edge_manager={token}'
+    if body is not None:
+        headers.update(Origin=f'http://{address}', **{'Content-Type': 'application/json'})
+    connection = HTTPConnection(address, timeout=15)
+    try:
+        method = 'HEAD' if path == '/' else 'POST' if body is not None else 'GET'
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        if path == '/':
+            if response.status in (404, 405):
+                # Older firmware only issues the cookie with the HTML page.
+                connection.close()
+                connection.request('GET', path, headers={**headers, 'Accept-Encoding': 'gzip'})
+                response = connection.getresponse()
+                if len(response.read(65537)) > 65536:
+                    raise HTTPException('Unexpected device page size')
+            cookie = (response.getheader('Set-Cookie') or '').split(';', 1)[0]
+            token = cookie.removeprefix('edge_manager=')
+            return token if (response.status == 200 and cookie.startswith('edge_manager=') and
+                             DEVICE_COOKIE.fullmatch(token)) else None
+        data = response.read(65537)
+        if len(data) > 65536 or not (response.getheader('Content-Type') or '').startswith('application/json'):
+            raise HTTPException('Unexpected device response')
+        return response.status, json.loads(data)
+    finally:
+        connection.close()
 
 
 def main():
@@ -38,23 +73,28 @@ def main():
         parser.error('Chế độ thử Quản lý chỉ chạy trên địa chỉ loopback.')
     demo_page = None
     demo_script = None
+    control_page = None
+    manager_page = Path(__file__).resolve().parents[2] / 'esp32s3-firmware/main/local_manager.html'
     if args.test_manager:
-        manager_page = Path(__file__).resolve().parents[2] / 'esp32s3-firmware/main/local_manager.html'
         demo_page = (manager_page.read_text(encoding='utf-8')
                 .replace('fetch(', 'managerDemoRequest(')
                 .replace('<script>', '<script src="/manager-demo.js"></script>\n<script>', 1)
                 .replace('</style>', '#verify,#password-login{display:none}\n</style>', 1)
                 .replace('Đã tạm dừng điểm danh.', '')
-                .replace("if (fromViewer && next?.mode === 'attendance') location.replace(viewer.origin + '/');",
+                .replace("if (fromViewer && !singlePageUsb && next?.mode === 'attendance') location.replace(viewer.origin + '/');",
                          "if (next?.mode === 'attendance') location.replace('/');")
                 .encode('utf-8'))
         demo_script = Path(__file__).with_name('manager-demo.js').read_bytes()
+    elif loopback:
+        control_page = manager_page.read_bytes().replace(
+            b'<script>', b"<script>window.managerControlPrefix='/control'; window.managerUsbStreamUrl='/stream';", 1)
     access_key = secrets.token_urlsafe(12) if not loopback else None
     authorization = ('Basic ' + base64.b64encode(('camera:' + access_key).encode()).decode()) if access_key else None
     state = dict(frame=None, frames=0, received=0., error='', face=None, face_received=0., face_sequence=0,
                  usb_generation=0, hybrid=False, match=None, match_received=0., device=None, device_received=0.,
                  check_in='', check_in_name='', check_in_received=0.)
     lock = threading.Lock()
+    manager_start = threading.Lock()
     changed = threading.Condition(lock)
     timestamps = deque(maxlen=120)
     stop = threading.Event()
@@ -69,9 +109,18 @@ def main():
                 print(f'USB opened: {args.port}; waiting for frames', flush=True)
                 while not stop.is_set():
                     pending.extend(device.read(max(1, min(device.in_waiting, 65536))))
-                    while b'\n' in pending:
-                        line, _, rest = pending.partition(b'\n')
-                        pending = bytearray(rest)
+                    end = pending.rfind(b'\n')
+                    if end < 0:
+                        if len(pending) > 2_000_000:
+                            pending.clear()
+                        continue
+                    records = pending[:end].split(b'\n')
+                    del pending[:end + 1]
+                    camera_records = []
+                    for line in records:
+                        if line.startswith(b'@CAMERA:'):
+                            camera_records.append(line)
+                            continue
                         if line.startswith(b'@DEVICE:'):
                             try:
                                 status = json.loads(line[8:])
@@ -133,11 +182,11 @@ def main():
                                 or b'transport:' in line or b'mbedtls:' in line or b'HTTP_CLIENT:' in line
                                 or b'psa_crypto_driver' in line or b'esp-aes:' in line):
                             print(line.decode(errors='replace'), flush=True)
-                        if not line.startswith(b'@CAMERA:'):
-                            continue
+                    # Drain telemetry in order, then publish only the newest usable JPEG in this batch.
+                    for line in reversed(camera_records):
                         try:
                             data = base64.b64decode(line[8:].strip(), validate=True)
-                        except (ValueError, binascii.Error):
+                        except ValueError:
                             continue
                         if not (data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9')):
                             continue
@@ -149,8 +198,7 @@ def main():
                             changed.notify_all()
                         if count == 1:
                             print(f'First JPEG received: {len(data)} bytes', flush=True)
-                    if len(pending) > 2_000_000:
-                        pending.clear()
+                        break
             except (serial.SerialException, OSError) as exc:
                 message = f'USB disconnected: {exc}. Đang tự kết nối lại; kiểm tra cáp USB/nguồn bo.'
                 with changed:
@@ -171,12 +219,15 @@ def main():
             stop.wait(1)
 
     class Handler(BaseHTTPRequestHandler):
-        def json_response(self, code, payload):
+        def json_response(self, code, payload, token=None):
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode('utf-8')
             self.send_response(code)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            if token:
+                self.send_header('Set-Cookie', f'usb_edge_manager={token}; HttpOnly; SameSite=Strict; Path=/control')
             self.end_headers()
             try:
                 self.wfile.write(body)
@@ -184,8 +235,90 @@ def main():
                 pass
 
         def do_POST(self):
+            if self.path == '/control/manager':
+                return self.relay_control('/manager')
             # Loopback/custom headers are not Manager face authentication (N16).
             self.json_response(403, dict(error='Cần Manager Mode xác thực khuôn mặt và máy chủ khả dụng.'))
+
+        def relay_control(self, path):
+            authority = f'{args.host}:{self.server.server_port}'
+            origins = self.headers.get_all('Origin', [])
+            if (control_page is None or self.headers.get_all('Host') != [authority] or
+                    self.headers.get_all('X-Local-Control') != ['1'] or
+                    (origins != [f'http://{authority}'] and (origins or path == '/manager'))):
+                return self.json_response(403, {'error': 'Chỉ dùng điều khiển từ trang USB nội bộ.'})
+
+            with lock:
+                telemetry = state['device']
+                reported_address = telemetry.get('local_ip') if (
+                    telemetry and telemetry.get('wifi') and time.monotonic() - state['device_received'] <= 3) else None
+                match = state['match'] if time.monotonic() - state['match_received'] <= 4 else None
+                face = state['face'] if time.monotonic() - state['face_received'] <= 4 else None
+            try:
+                address = ipaddress.IPv4Address(reported_address)
+            except ipaddress.AddressValueError:
+                address = None
+            if address is None or not any(address in network for network in LAN_NETWORKS):
+                return self.json_response(503, {'error': 'Đang chờ thiết bị kết nối Wi-Fi.'})
+            address = str(address)
+
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get('Cookie', ''))
+            except CookieError:
+                return self.json_response(403, {'error': 'Phiên điều khiển không hợp lệ.'})
+            cookie = cookies.get('usb_edge_manager')
+            token = cookie.value if cookie and DEVICE_COOKIE.fullmatch(cookie.value) else None
+
+            body = None
+            action = None
+            if path == '/manager':
+                lengths = self.headers.get_all('Content-Length', [])
+                if (self.headers.get('Transfer-Encoding') or len(lengths) != 1 or
+                        not re.fullmatch(r'[0-9]{1,4}', lengths[0]) or not 0 < int(lengths[0]) <= 4096 or
+                        self.headers.get_content_type() != 'application/json'):
+                    return self.json_response(400, {'error': 'Yêu cầu điều khiển không hợp lệ.'})
+                self.connection.settimeout(5)
+                try:
+                    body = self.rfile.read(int(lengths[0]))
+                    command = json.loads(body)
+                    if len(body) != int(lengths[0]) or not isinstance(command, dict):
+                        raise ValueError('Invalid request')
+                    action = command.get('action')
+                except (OSError, ValueError, RecursionError):
+                    return self.json_response(400, {'error': 'Yêu cầu điều khiển không đầy đủ.'})
+                if not token and action != 'start':
+                    return self.json_response(403, {'error': 'Hãy mở chế độ Quản lý trước.'})
+
+            replacement = None
+            try:
+                if action == 'start':
+                    # Only an explicit start can claim the board's browser cookie.
+                    with manager_start:
+                        replacement = device_request(address, '/', token)
+                        if not replacement:
+                            return self.json_response(403, {'error': 'Thiết bị đang dùng một phiên Quản lý khác.'})
+                        status, data = device_request(address, path, replacement, body)
+                else:
+                    status, data = device_request(address, path, token, body) if token else (403, {})
+                    if path == '/status' and status == 403 and telemetry.get('mode') == 'attendance':
+                        match = match or {}
+                        quality = (face or {}).get('quality') or {}
+                        status, data = 200, {
+                            'mode': 'attendance',
+                            'pending_events': telemetry.get('pending_events'),
+                            'sync_error': telemetry.get('last_sync_error'),
+                            'recognition_status': match.get('status'),
+                            'recognition_name': match.get('name'),
+                            'recognition_quality': quality.get('status'),
+                            'event_status': match.get('event_status'),
+                            'event_synced': bool(match.get('event_id') and
+                                                 match['event_id'] == telemetry.get('last_ack_id')),
+                        }
+            except (OSError, HTTPException, ValueError):
+                # Keep the board-issued cookie if the command reply was lost after delivery.
+                return self.json_response(502, {'error': 'Chưa nhận được phản hồi từ thiết bị.'}, replacement)
+            return self.json_response(status, data, replacement)
 
         def do_GET(self):
             if authorization and not secrets.compare_digest(self.headers.get('Authorization', ''), authorization):
@@ -196,6 +329,8 @@ def main():
                 return
             self.connection.settimeout(5)
             path = self.path.split('?')[0]
+            if path == '/control/status':
+                return self.relay_control('/status')
             if path == '/stream':
                 self.send_response(200)
                 self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
@@ -247,7 +382,11 @@ def main():
             if args.test_manager:
                 status['manager_demo'] = True
                 status['demo_name'] = args.demo_name.strip() or 'Bạn'
-            if path == '/':
+            if self.path == '/' and control_page is not None:
+                if self.headers.get_all('Host') != [f'{args.host}:{self.server.server_port}']:
+                    return self.json_response(403, {'error': 'Hãy mở trang bằng địa chỉ USB nội bộ.'})
+                code, mime, body = 200, 'text/html; charset=utf-8', control_page
+            elif path == '/':
                 code, mime, body = 200, 'text/html; charset=utf-8', PAGE
             elif path == '/manager-preview' and demo_page is not None:
                 code, mime, body = 200, 'text/html; charset=utf-8', demo_page
@@ -265,6 +404,9 @@ def main():
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
+            if body is control_page:
+                self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                 "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             if path == '/manager-preview' and demo_page is not None:
                 self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                  "style-src 'self' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")

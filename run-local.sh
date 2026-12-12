@@ -2,15 +2,17 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ ! -f .env || ! -x .venv/bin/python ]]; then
+service=${1:-}
+if [[ "$service" != firmware && ( ! -f .env || ! -x .venv/bin/python ) ]]; then
     echo 'Create .env and install the root .venv first; see README.md.' >&2
     exit 1
 fi
-set -a
-source .env
-set +a
+if [[ -f .env ]]; then
+    set -a
+    source .env
+    set +a
+fi
 
-service=${1:-}
 if [[ $# -gt 0 ]]; then shift; fi
 case "$service" in
     api) exec .venv/bin/python -m host.api "$@" ;;

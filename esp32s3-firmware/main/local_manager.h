@@ -15,7 +15,10 @@ public:
     FrameObservation(const FrameObservation &)=delete;
     FrameObservation &operator=(const FrameObservation &)=delete;
     bool paused() const { return paused_; }
+    void report_attendance(const hybrid_core::Input &input, const hybrid_core::Result &result,
+                           const char *event_status, const std::string &event_id) const;
 };
+void attendance_sync(int pending, const std::string &error, const std::string &ack_id);
 void tick(int64_t now);
 const char *mode();
 uint64_t face_check_interval_us();

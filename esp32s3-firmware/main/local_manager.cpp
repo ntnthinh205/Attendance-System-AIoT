@@ -1,4 +1,5 @@
 #include "local_manager.h"
+#include "camera_stream.h"
 #include "edge_settings.h"
 #include <cstdio>
 #include <cstring>
@@ -15,6 +16,8 @@
 
 extern const uint8_t page_start[] asm("_binary_local_manager_html_start");
 extern const uint8_t page_end[] asm("_binary_local_manager_html_end");
+extern const uint8_t page_gzip_start[] asm("_binary_local_manager_html_gz_start");
+extern const uint8_t page_gzip_end[] asm("_binary_local_manager_html_gz_end");
 
 namespace local_manager {
 namespace {
@@ -32,6 +35,12 @@ float enrollment[512]={};
 char *pending_change=nullptr;
 std::string message="", committed_revision, last_operation;
 std::string enrollment_quality_status="no_face";
+struct {
+    int64_t captured=0;
+    std::string status, name, quality, event_status, event_id;
+    std::string sync_error, ack_id;
+    int pending=0;
+} attendance;
 bool cache_applied=false;
 Request remote;
 ApplyGallery apply_gallery;
@@ -208,6 +217,18 @@ cJSON *state() {
     auto *body=cJSON_CreateObject();
     if(!body) return nullptr;
     cJSON_AddStringToObject(body,"mode",mode_name());
+    if (current==Mode::attendance) {
+        cJSON_AddBoolToObject(body,"evaluation_only",EDGE_MODEL_EVALUATION);
+        cJSON_AddNumberToObject(body,"pending_events",attendance.pending);
+        cJSON_AddStringToObject(body,"sync_error",attendance.sync_error.c_str());
+        if (attendance.captured>attendance_after && esp_timer_get_time()-attendance.captured<4000000) {
+            cJSON_AddStringToObject(body,"recognition_status",attendance.status.c_str());
+            cJSON_AddStringToObject(body,"recognition_name",attendance.name.c_str());
+            cJSON_AddStringToObject(body,"recognition_quality",attendance.quality.c_str());
+            cJSON_AddStringToObject(body,"event_status",attendance.event_status.c_str());
+            cJSON_AddBoolToObject(body,"event_synced",!attendance.event_id.empty() && attendance.event_id==attendance.ack_id);
+        }
+    }
     if(current==Mode::authenticating || current==Mode::reauthenticating) {
         cJSON_AddStringToObject(body,"device_id",device.c_str());
         cJSON_AddStringToObject(body,"password_challenge",nonce.c_str());
@@ -267,7 +288,18 @@ cJSON *credentials() {
     return body;
 }
 esp_err_t root(httpd_req_t *request) {
-    if(!valid_host(request)) return error(request,"Hãy mở trang bằng địa chỉ của thiết bị trong mạng nội bộ.","403 Forbidden");
+    const bool session_only=request->method==HTTP_HEAD;
+    if(session_only) {
+        char control[8];
+        if(!valid_host(request) ||
+           httpd_req_get_hdr_value_str(request,"X-Local-Control",control,sizeof(control))!=ESP_OK ||
+           strcmp(control,"1")) {
+            httpd_resp_set_status(request,"403 Forbidden");
+            return httpd_resp_send(request,nullptr,0);
+        }
+    } else if(!valid_host(request)) {
+        return error(request,"Hãy mở trang bằng địa chỉ của thiết bị trong mạng nội bộ.","403 Forbidden");
+    }
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
     std::string cookie;
     // Cross-site navigation may omit the Strict cookie until the page makes same-origin requests.
@@ -280,6 +312,7 @@ esp_err_t root(httpd_req_t *request) {
     httpd_resp_set_type(request,"text/html");
     if(!cookie.empty()) httpd_resp_set_hdr(request,"Set-Cookie",cookie.c_str());
     httpd_resp_set_hdr(request,"Cache-Control","no-store");
+    if(session_only) return httpd_resp_send(request,nullptr,0);
     httpd_resp_set_hdr(request,"X-Frame-Options","DENY");
     std::string policy="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:";
     if(server_url.rfind("https://",0)==0) {
@@ -292,6 +325,20 @@ esp_err_t root(httpd_req_t *request) {
     if(local_viewer_origin(request,viewer_origin)) policy+=" "+viewer_origin;
     policy+="; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     httpd_resp_set_hdr(request,"Content-Security-Policy",policy.c_str());
+    httpd_resp_set_hdr(request,"Vary","Accept-Encoding");
+    char encodings[128];
+    if (httpd_req_get_hdr_value_str(request,"Accept-Encoding",encodings,sizeof(encodings))==ESP_OK) {
+        char *next=nullptr;
+        for (char *encoding=strtok_r(encodings,",",&next); encoding; encoding=strtok_r(nullptr,",",&next)) {
+            const std::string value=encoding;
+            const auto start=value.find_first_not_of(" \t");
+            const auto end=value.find_last_not_of(" \t");
+            if (start!=std::string::npos && value.substr(start,end-start+1)=="gzip") {
+                httpd_resp_set_hdr(request,"Content-Encoding","gzip");
+                return httpd_resp_send(request,reinterpret_cast<const char *>(page_gzip_start),page_gzip_end-page_gzip_start);
+            }
+        }
+    }
     return httpd_resp_send(request,reinterpret_cast<const char *>(page_start),page_end-page_start);
 }
 esp_err_t status(httpd_req_t *request) {
@@ -299,6 +346,35 @@ esp_err_t status(httpd_req_t *request) {
     xSemaphoreTake(mutex,portMAX_DELAY); expire(esp_timer_get_time());
     if(!cookie_matches(request)) { xSemaphoreGive(mutex); return error(request,"Open this device's local page first","403 Forbidden"); }
     auto *body=state(); xSemaphoreGive(mutex); return respond(request,body);
+}
+esp_err_t preview(httpd_req_t *request) {
+    char control[8];
+    if (!valid_host(request) ||
+        httpd_req_get_hdr_value_str(request,"X-Local-Control",control,sizeof(control))!=ESP_OK ||
+        strcmp(control,"1"))
+        return error(request,"Chỉ xem được camera trên trang điều khiển.","403 Forbidden");
+
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    expire(esp_timer_get_time());
+    const bool allowed=cookie_matches(request);
+    const int64_t after=current==Mode::attendance ? attendance_after : capture_after;
+    xSemaphoreGive(mutex);
+    if (!allowed) return error(request,"Hãy mở trang điều khiển của thiết bị trước.","403 Forbidden");
+
+    auto *jpeg=static_cast<uint8_t *>(heap_caps_malloc(CAMERA_PREVIEW_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+    if (!jpeg) return error(request,"Chưa nhận được hình camera.","503 Service Unavailable");
+    const size_t size=camera_preview_copy(jpeg,after);
+    if (!size) {
+        free(jpeg);
+        return error(request,"Đang chờ hình camera.","503 Service Unavailable");
+    }
+    httpd_resp_set_type(request,"image/jpeg");
+    httpd_resp_set_hdr(request,"Cache-Control","no-store");
+    httpd_resp_set_hdr(request,"Cross-Origin-Resource-Policy","same-origin");
+    httpd_resp_set_hdr(request,"X-Content-Type-Options","nosniff");
+    const esp_err_t result=httpd_resp_send(request,reinterpret_cast<const char *>(jpeg),size);
+    free(jpeg);
+    return result;
 }
 esp_err_t command(httpd_req_t *request) {
     if(!valid_host(request) || !same_origin(request)) return error(request,"Local same-origin request required","403 Forbidden");
@@ -515,14 +591,18 @@ esp_err_t command(httpd_req_t *request) {
 void start(const std::string &device_id,const std::string &api_url,Request request,ApplyGallery apply) {
     mutex=xSemaphoreCreateMutex(); if(!mutex) return;
     device=device_id; server_url=api_url; remote=request; apply_gallery=apply;
-    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=3;
+    httpd_config_t config=HTTPD_DEFAULT_CONFIG(); config.stack_size=16384; config.max_uri_handlers=5;
     config.recv_wait_timeout=3; config.send_wait_timeout=3; config.lru_purge_enable=true;
     httpd_handle_t server=nullptr;
     if(httpd_start(&server,&config)!=ESP_OK) { ESP_LOGE("local_manager","Local control unavailable"); return; }
     httpd_uri_t index={}; index.uri="/"; index.method=HTTP_GET; index.handler=root;
+    httpd_uri_t session={}; session.uri="/"; session.method=HTTP_HEAD; session.handler=root;
     httpd_uri_t info={}; info.uri="/status"; info.method=HTTP_GET; info.handler=status;
+    httpd_uri_t camera={}; camera.uri="/preview"; camera.method=HTTP_GET; camera.handler=preview;
     httpd_uri_t actions={}; actions.uri="/manager"; actions.method=HTTP_POST; actions.handler=command;
-    httpd_register_uri_handler(server,&index); httpd_register_uri_handler(server,&info); httpd_register_uri_handler(server,&actions);
+    httpd_register_uri_handler(server,&index); httpd_register_uri_handler(server,&info);
+    httpd_register_uri_handler(server,&camera); httpd_register_uri_handler(server,&actions);
+    httpd_register_uri_handler(server,&session);
 }
 FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_core::Result &result,int64_t now) {
     if(!mutex) return;
@@ -538,6 +618,27 @@ FrameObservation::FrameObservation(const hybrid_core::Input &input,const hybrid_
     }
 }
 FrameObservation::~FrameObservation() { if(locked) xSemaphoreGive(mutex); }
+void FrameObservation::report_attendance(const hybrid_core::Input &input, const hybrid_core::Result &result,
+                                         const char *event_status, const std::string &event_id) const {
+    if (!locked || paused_) return;
+    if (attendance.captured<=attendance_after || attendance.status!=result.status ||
+        attendance.name!=result.name || strcmp(event_status,"none")) {
+        attendance.event_status=event_status;
+        attendance.event_id=event_id;
+    }
+    attendance.captured=input.captured;
+    attendance.status=result.status;
+    attendance.name=result.name;
+    attendance.quality=input.quality_status;
+}
+void attendance_sync(int pending, const std::string &error, const std::string &ack_id) {
+    if (!mutex) return;
+    xSemaphoreTake(mutex,portMAX_DELAY);
+    attendance.pending=pending;
+    attendance.sync_error=error;
+    attendance.ack_id=ack_id;
+    xSemaphoreGive(mutex);
+}
 void tick(int64_t now) { if(mutex) { xSemaphoreTake(mutex,portMAX_DELAY); expire(now); xSemaphoreGive(mutex); } }
 const char *mode() {
     if(!mutex) return "unavailable";

@@ -36,9 +36,10 @@ lệnh trong ba cửa sổ riêng tại thư mục gốc. Giữ các cửa sổ 
 xem trường `status` có giá trị `ok`, rồi mở [trang đăng nhập](https://127.0.0.1:8000/login/) bằng
 tài khoản đã liên kết. Để nhận lượt điểm danh, cấp nguồn cho ESP32-S3 đã nạp
 firmware và chờ thiết bị kết nối Wi-Fi, đồng bộ giờ. Mở IP nội bộ của
-ESP32-S3 để dùng chế độ Quản lý tại chỗ.
+ESP32-S3 để xem camera, trạng thái điểm danh và vào chế độ Quản lý ngay trên
+thiết bị. Không cần chạy trình xem USB.
 
-**4. Mở trình xem USB nếu cần xem camera hoặc vào chế độ Quản lý.** Kết nối
+**4. Mở trình xem USB nếu cần kiểm tra thiết bị qua cáp.** Kết nối
 USB, tìm cổng và thay `/dev/ttyACM0` bằng cổng vừa tìm được.
 
 ```bash
@@ -46,9 +47,11 @@ USB, tìm cổng và thay `/dev/ttyACM0` bằng cổng vừa tìm được.
 ./run-local.sh viewer --port /dev/ttyACM0
 ```
 
-Trong [trình xem camera](http://127.0.0.1:8765/), chọn **Mở điều khiển tại chỗ**
-→ **Mở chế độ quản lý**. Canh mặt theo hình trực tiếp và bấm **Xác thực khuôn mặt**
-khi nút sáng. Bấm **Thoát về điểm danh** để trở lại trình xem trong cùng thẻ.
+Lệnh mở [trang USB nội bộ](http://127.0.0.1:8765/) cho cả điểm danh và chế độ
+Quản lý. Camera truyền qua USB; yêu cầu Quản lý vẫn được ESP32-S3 xử lý qua
+mạng nội bộ. Có thể xem camera khi bo chưa có Wi-Fi, nhưng các nút Quản lý sẽ
+chờ kết nối. Muốn dùng tùy chọn đăng nhập Quản lý bằng mật khẩu để gỡ lỗi,
+mở trang thiết bị trực tiếp.
 Khi cần xem chỉ số AI an toàn, mở `http://127.0.0.1:8765/?debug=1`.
 Khung này hiện thời gian inference, số chiều và norm L2; không hiển thị vector khuôn mặt.
 [Kiểm tra lần chạy đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)
