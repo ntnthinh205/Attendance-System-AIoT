@@ -1,0 +1,9 @@
+{% extends 'frontend/sign_in.html' %}
+{% block login_demo %}
+<p>Đang xem dữ liệu mẫu. Chọn vai trò để điền tài khoản.</p>
+<div class="demo-roles">
+  <button class="text-button" type="button" data-demo-role="manager">Quản lý</button>
+  <button class="text-button" type="button" data-demo-role="employee">Nhân viên</button>
+</div>
+{% endblock %}
+{% block login_submit %}Mở cổng điểm danh{% endblock %}

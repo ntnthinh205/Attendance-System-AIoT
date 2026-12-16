@@ -1,0 +1,8 @@
+architecture = "large"
+epochs = 20
+batch_size = 32
+learning_rate = 0.001
+arcface_scale = 32.0
+arcface_margin = 0.35
+calibration_images = 128
+seed = 42

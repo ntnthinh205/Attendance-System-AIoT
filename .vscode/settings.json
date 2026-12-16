@@ -1,3 +1,4 @@
 {
-    "idf.currentSetup": "/home/pdonion/.espressif/v6.1/esp-idf"
+  "idf.currentSetup": "/home/pdonion/.espressif/v6.1/esp-idf",
+  "cmake.sourceDirectory": "/Users/thinhnguyen/Desktop/Attendance-System-AIoT/esp32s3-test"
 }
