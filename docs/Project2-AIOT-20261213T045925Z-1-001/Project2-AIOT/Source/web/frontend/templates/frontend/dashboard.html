@@ -1,0 +1,29 @@
+{% extends 'frontend/base.html' %}
+{% block content %}
+<div class="page-heading dashboard-heading">
+  <div><div class="page-kicker">KHÔNG GIAN QUẢN LÝ</div><h1>Tổng quan điểm danh</h1><p>Chào {{ person.name }}. Đây là tình hình điểm danh trong ngày.</p></div>
+  <form method="get" class="date-picker"><label class="sr-only" for="dashboard-date">Ngày thống kê</label><span class="date-picker-icon">{% include 'frontend/components/icon.html' with name='calendar' %}</span><input id="dashboard-date" type="date" name="date" value="{{ selected|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required><button class="button secondary compact" type="submit">Xem ngày</button></form>
+</div>
+<section class="metrics" aria-label="Thống kê ngày">
+{% for metric in metrics %}
+  <article class="metric-shell"><div class="metric {% if forloop.first %}metric-featured{% endif %}">
+    <div class="metric-top"><span>{{ metric.label }}</span><span class="metric-icon metric-icon-{{ forloop.counter }}">{% include 'frontend/components/icon.html' with name=metric.icon %}</span></div>
+    <div class="metric-value">{{ metric.value }}{% if forloop.first %}<span>/ {{ employees|length }}<small>nhân viên</small></span>{% else %}<span class="metric-unit">nhân viên</span>{% endif %}</div>
+    <p>{{ metric.note }}</p>
+  </div></article>
+{% endfor %}
+</section>
+<div class="dashboard-grid">
+  <div class="panel-shell"><section class="panel dashboard-table">
+    <div class="panel-heading"><div class="panel-title-group"><span class="section-icon">{% include 'frontend/components/icon.html' with name='calendar-check' %}</span><div><h2>Điểm danh trong ngày</h2><p>{{ selected|date:'d/m/Y' }}<span class="meta-separator"></span>{{ employees|length }} nhân viên</p></div></div><a class="button secondary compact" href="{% url 'attendance' %}?from={{ selected|date:'Y-m-d' }}&amp;to={{ selected|date:'Y-m-d' }}">Xem tất cả{% include 'frontend/components/icon.html' with name='arrow-up-right' %}</a></div>
+    {% include 'frontend/components/attendance_table.html' %}
+    <div class="table-bottom"><span>Hiển thị {{ rows|length }} / {{ employees|length }} nhân viên</span><a class="text-button" href="{% url 'export_csv' %}?from={{ selected|date:'Y-m-d' }}&amp;to={{ selected|date:'Y-m-d' }}">{% include 'frontend/components/icon.html' with name='download' %}Xuất CSV</a></div>
+  </section></div>
+  <div class="panel-shell"><aside class="panel requests-panel">
+    <div class="panel-heading"><div><h2>Cần xử lý <span class="count-label">{{ pending_count }}</span></h2><p>Yêu cầu hiệu chỉnh đang chờ</p></div><span class="section-icon">{% include 'frontend/components/icon.html' with name='clipboard-text' %}</span></div>
+    <div class="request-list">{% for item in queue %}<a class="request-item" href="{% url 'correction_detail' item.id %}"><div class="request-person">{% include 'frontend/components/person.html' with employee=item.employee %}<span class="request-arrow">{% include 'frontend/components/icon.html' with name='arrow-up-right' %}</span></div><p>{{ item.reason|truncatechars:85 }}</p><div class="request-date"><span>Ngày công {{ item.work_date }}</span><span class="request-pending">Chờ duyệt</span></div></a>{% empty %}<div class="empty-state compact-empty">{% include 'frontend/components/icon.html' with name='circle-check' %}<h3>Đã xử lý hết</h3><p>Không có yêu cầu đang chờ.</p></div>{% endfor %}</div>
+    <a class="panel-link" href="{% url 'corrections' %}">Mở danh sách yêu cầu<span class="trailing-icon">{% include 'frontend/components/icon.html' with name='arrow-right' %}</span></a>
+  </aside></div>
+</div>
+<div class="context-note">{% include 'frontend/components/icon.html' with name='info-circle' %}<p><strong>Giờ ra là giá trị ước tính.</strong> Thời điểm nhận diện cuối chưa xác nhận giờ rời văn phòng. Mọi hiệu chỉnh đều cần lý do và được lưu lịch sử.</p></div>
+{% endblock %}

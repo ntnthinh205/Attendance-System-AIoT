@@ -1,0 +1,1 @@
+{% extends 'frontend/base.html' %}{% block content %}<section class="error-page"><span class="error-number">{{ error_code }}</span><h1>{{ title }}</h1><p>{{ error_message }}</p><a class="button primary" href="{% url 'home' %}">{% include 'frontend/components/icon.html' with name='arrow-left' %}Về trang chính</a></section>{% endblock %}
