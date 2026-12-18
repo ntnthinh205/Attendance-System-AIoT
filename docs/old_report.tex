@@ -1,0 +1,1382 @@
+% !TEX program = xelatex
+% Ban sua truc tiep tu main (3).tex: v1.2 Approved.
+% Bien dich XeLaTeX hai lan; tat ca so do UML duoc ve bang TikZ trong tep nay.
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{babel}
+\babelprovide[import,main]{vietnamese}
+\setmainfont{DejaVu Serif}[ItalicFont={DejaVu Serif},ItalicFeatures={FakeSlant=0.16},BoldItalicFont={DejaVu Serif Bold},BoldItalicFeatures={FakeSlant=0.16}]
+\setsansfont{DejaVu Sans}[Scale=0.9]
+\setmonofont{DejaVu Sans Mono}[Scale=0.78]
+\usepackage{geometry}
+\geometry{top=2.2cm,bottom=2.2cm,left=2.4cm,right=2.2cm}
+\usepackage{setspace}
+\setstretch{1.15}
+\usepackage{titlesec}
+\usepackage{longtable,booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\Urlmuskip=0mu plus 2mu\relax
+\usepackage[table]{xcolor}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{pifont}
+\usepackage{amsmath,amssymb,fix-cm}
+\usepackage{needspace}
+\usepackage{microtype}
+\usepackage{etoolbox}
+\usepackage{ragged2e}
+
+\definecolor{reqblue}{HTML}{1F4E79}
+\definecolor{lightblue}{HTML}{D9EAF7}
+\definecolor{lightgray}{HTML}{F2F2F2}
+\definecolor{darkgray}{HTML}{555555}
+\hypersetup{colorlinks=true,linkcolor=reqblue,urlcolor=reqblue,citecolor=reqblue}
+\titleformat{\section}{\Large\bfseries\color{reqblue}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\setlength{\headheight}{16pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.16}
+\setlength{\emergencystretch}{2em}
+\newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\AtBeginEnvironment{longtable}{\small}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Đặc tả yêu cầu hệ thống -- AIoT}
+\rhead{v1.2 -- Approved}
+\cfoot{Trang \thepage/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\newcommand{\must}{\textbf{Must}}
+\newcommand{\should}{\textbf{Should}}
+\newcommand{\could}{\textbf{Could}}
+\newcommand{\req}[5]{#1 & #2 & #3 & #4 & #5 \\\hline}
+\newcommand{\ucfield}[2]{\textbf{#1:} #2\\[2pt]}
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcommand{\diagramfont}{\sffamily\fontsize{9.2}{11}\selectfont}
+\tikzset{ucase/.style={ellipse,draw,thick,align=center,text width=3.2cm,minimum width=3.8cm,minimum height=1.15cm,font=\diagramfont},
+ boundary/.style={draw,thick},
+ include/.style={dashed,-{Straight Barb[length=2.3mm]},semithick},
+ extend/.style={dashed,-{Straight Barb[length=2.3mm]},semithick},
+ msg/.style={-{Stealth[length=2mm]},semithick},
+ async/.style={-{Straight Barb[length=2mm]},semithick},
+ ret/.style={dashed,-{Straight Barb[length=2mm]},semithick},
+ lifeline/.style={dashed,gray},
+ participant/.style={draw,fill=lightblue!45,minimum height=0.8cm,align=center,font=\diagramfont},
+ umlnote/.style={draw,fill=lightgray,align=left,font=\sffamily\fontsize{8}{9.5}\selectfont,inner sep=5pt}}
+\newcommand{\umlactor}[3]{\begin{scope}[shift={(#1,#2)}]\draw[thick] (0,0.3) circle (0.16);\draw[thick] (0,0.14)--(0,-0.4) (0,-0.05)--(-0.27,-0.22) (0,-0.05)--(0.27,-0.22) (0,-0.4)--(-0.27,-0.75) (0,-0.4)--(0.27,-0.75);\node[anchor=north,align=center,text width=2.2cm,font=\diagramfont] at (0,-0.85){#3};\end{scope}}
+\newcommand{\newpagebefore}{\clearpage}
+\pretocmd{\subsection}{\Needspace{8\baselineskip}}{}{}
+\pretocmd{\subsubsection}{\Needspace{6\baselineskip}}{}{}
+\pretocmd{\paragraph}{\Needspace{10\baselineskip}}{}{}
+\captionsetup{font=small,labelfont=bf}
+
+
+\hypersetup{pdftitle={Dac ta he thong diem danh AIoT -- v1.2 Approved},pdfauthor={Nguyen Phuc Dinh Quyen; Nguyen Tran Ngoc Thinh}}
+\begin{document}
+\sloppy
+
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\Huge\bfseries ĐẶC TẢ YÊU CẦU HỆ THỐNG\par}
+\vspace{0.5cm}
+{\LARGE\bfseries HỆ THỐNG ĐIỂM DANH AIoT\par}
+\vspace{0.35cm}
+{\Large AIoT-Based Attendance System\par}
+\vspace{1.5cm}
+{\large Phiên bản 1.2 -- Đặc tả yêu cầu đã phê duyệt\par}
+\vfill
+\begin{tabularx}{\textwidth}{@{}>{\bfseries\raggedright\arraybackslash}L{4.4cm}X@{}}
+Loại tài liệu: & Software/System Requirements Specification \\
+Phạm vi: & Công ty nhỏ, 10--50 nhân viên \\
+Nền tảng Edge: & ESP32-CAM; nhận diện tại thiết bị \\
+Trạng thái: & \textbf{Approved -- Đã phê duyệt} \\
+Ngày phát hành: & 17/10/2026 \\
+Người thực hiện: & \begin{tabular}[t]{@{}l@{}}
+Nguyễn Phúc Định Quyền (23120349) \\
+Nguyễn Trần Ngọc Thịnh (23120362)
+\end{tabular} \\
+Môn học: & Nhập môn lập trình và điều khiển thiết bị thông minh \\
+\end{tabularx}
+\vfill
+
+\end{titlepage}
+
+\section*{Vòng đời tài liệu và lịch sử sửa đổi}
+\addcontentsline{toc}{section}{Vòng đời tài liệu và lịch sử sửa đổi}
+\begin{longtable}{|L{1.4cm}|L{2.4cm}|L{3cm}|L{5.95cm}|L{2.25cm}|}
+\caption{Vòng đời tài liệu và lịch sử sửa đổi}\\
+\hline
+\rowcolor{lightblue}\textbf{Phiên bản} & \textbf{Ngày} & \textbf{Tác giả} & \textbf{Lý do thay đổi} & \textbf{Trạng thái} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Phiên bản} & \textbf{Ngày} & \textbf{Tác giả} & \textbf{Lý do thay đổi} & \textbf{Trạng thái} \\\hline
+\endhead
+
+0.1 & 22/09/2026 & Quyền - Thịnh & Khởi tạo cấu trúc và yêu cầu từ quá trình elicitation & Draft \\\hline
+1.0 & 22/09/2026 & Quyền - Thịnh & Bản đặc tả yêu cầu đầy đủ đầu tiên & Approved \\\hline
+1.1 & 11/10/2026 & Quyền - Thịnh & Chuẩn hóa mục tiêu, cô đọng yêu cầu và hoàn thiện tài liệu & Approved \\\hline
+1.2 & 17/10/2026 & Quyền - Thịnh & Làm rõ Edge--Server, vị trí dữ liệu, chỉ tiêu đo lường, ràng buộc tài nguyên, UML và nghiệm thu; giữ nguyên G1--G3, U001--U009, F01--F13, N01--N22 & \textbf{Approved} \\\hline
+\end{longtable}
+
+\section*{Phê duyệt đường cơ sở yêu cầu}
+\addcontentsline{toc}{section}{Phê duyệt đường cơ sở yêu cầu}
+\begin{tabularx}{\textwidth}{|L{3.6cm}|Y|}
+\hline
+Phiên bản hiện hành & 1.2 -- ngày phát hành 17/10/2026.\\\hline
+Trạng thái & \textbf{Approved -- Đã phê duyệt}.\\\hline
+Phạm vi phê duyệt & Ba mục tiêu G1--G3; chín Use Case U001--U009; 13 yêu cầu chức năng F01--F13; 22 yêu cầu phi chức năng N01--N22.\\\hline
+Quản lý thay đổi & Thay đổi sau đường cơ sở này phải có phiên bản mới, mã yêu cầu bị ảnh hưởng, lý do và cập nhật truy vết.\\\hline
+\end{tabularx}
+
+Các chỉ tiêu định lượng trong tài liệu là \textbf{điều kiện nghiệm thu}, không phải kết quả thực nghiệm đã đạt. Trạng thái Approved áp dụng cho nội dung đặc tả; kết quả triển khai được xác định bằng các kiểm thử tại Phụ lục B. Thông tin chữ ký của phiên bản trước không được dùng làm chữ ký mới cho v1.2.
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Giới thiệu}
+
+\subsection{Mục đích đồ án}
+Đồ án hướng đến xây dựng một nguyên mẫu hệ thống điểm danh tự động cho doanh nghiệp quy mô 10--50 nhân viên, giảm việc ghi nhận thủ công và tạo cơ sở dữ liệu chấm công có thể kiểm tra. Camera trên ESP32-CAM thu ảnh; mô hình phát hiện/trích xuất đặc trưng và phép so khớp với thư viện khuôn mặt cục bộ đều chạy trên thiết bị, xác định nhân viên đã đăng ký hoặc trạng thái Unknown. Kết quả được ghi nhận kèm thời gian, đồng bộ đến máy chủ và tổng hợp thành thời điểm vào làm cùng thời điểm ghi nhận cuối trong ngày; thời điểm ghi nhận cuối là giá trị ước tính, không mặc nhiên chứng minh thời điểm rời công ty.
+
+Đồ án đồng thời hướng tới duy trì khả năng nhận diện khi mạng gián đoạn tạm thời, đồng bộ bù dữ liệu sau khi kết nối phục hồi và cung cấp website theo hai vai trò: nhân viên tự tra cứu hoặc đề nghị hiệu chỉnh, người quản lý kiểm tra, hiệu chỉnh có lưu lịch sử và xuất báo cáo. Trọng tâm là chứng minh tính khả thi của chu trình AIoT từ nhận diện tại thiết bị đến quản lý kết quả, không xây dựng hệ thống quản trị nhân sự toàn diện.
+
+\subsection{Mục đích của tài liệu}
+Tài liệu xác định phạm vi, các trường hợp sử dụng, yêu cầu chức năng và yêu cầu chất lượng có thể kiểm chứng, làm căn cứ thiết kế, hiện thực và nghiệm thu nguyên mẫu.
+
+Trọng tâm kỹ thuật là chuỗi: \textbf{camera $\rightarrow$ ESP32-CAM/Edge AI $\rightarrow$ nhận diện khuôn mặt $\rightarrow$ Detection Record $\rightarrow$ đồng bộ Server $\rightarrow$ Attendance Record}. Ứng dụng web chỉ hỗ trợ quản lý và hiệu chỉnh dữ liệu, không phải trọng tâm nghiên cứu chính.
+
+\textbf{Trong phạm vi:}
+\begin{itemize}[nosep]
+    \item Nhận diện khuôn mặt một người tại một thời điểm bằng camera và AI chạy tại Edge.
+    \item Camera quan sát liên tục; Edge ghi Detection Record theo từng sự kiện nhận diện hợp lệ, tránh tạo record lặp cho cùng khuôn mặt trong một lần hiện diện liên tục; backend tổng hợp check-in và check-out.
+    \item Đăng ký, sửa và xóa nhân viên qua giao diện điều khiển cục bộ dành cho Manager.
+    \item Xác thực Manager bằng khuôn mặt để truy cập Manager Mode.
+    \item Hoạt động nhận diện khi mất kết nối server và đồng bộ bù sau khi kết nối phục hồi.
+    \item Web cho Manager và Employee; lịch sử điểm danh; yêu cầu chỉnh sửa; xuất CSV.
+    \item Lưu ảnh detection trong 30 ngày; lưu lịch sử chỉnh sửa attendance.
+\end{itemize}
+
+\textbf{Ngoài phạm vi:}
+\begin{itemize}[nosep]
+    \item Hệ thống HR đầy đủ như lương, phòng ban, chức danh, tuyển dụng.
+    \item Nhận diện nhiều người đồng thời.
+    \item Liveness/anti-spoofing chống sử dụng ảnh hoặc video giả mạo.
+    \item Quản lý nhiều camera/Edge Device.
+    \item Khôi phục dữ liệu local sau mất điện đột ngột.
+    \item Hệ thống notification, backup/disaster recovery cấp production.
+\end{itemize}
+
+\subsection{Bối cảnh và lý do xây dựng}
+Điểm danh thủ công hoặc sử dụng thẻ có thể yêu cầu thao tác chủ động từ nhân viên và tạo thêm công việc tổng hợp dữ liệu. Hệ thống được đề xuất nhằm tự động hóa việc ghi nhận thời gian xuất hiện của nhân viên tại khu vực camera bằng nhận diện khuôn mặt. Khi nhân viên đi qua camera, Edge AI xác định danh tính, lưu Detection Record và chuyển kết quả về Server. Backend dùng detection hợp lệ đầu tiên trong ngày làm check-in; detection hợp lệ mới nhất được dùng làm check-out ước tính, không khẳng định chính xác thời điểm rời nơi làm việc.
+
+Hệ thống được thiết kế như một prototype AIoT có ràng buộc tài nguyên Edge. Vì vậy, kiến trúc ưu tiên xử lý nhận diện tại thiết bị, hoạt động được khi mất kết nối tạm thời và giữ phần nghiệp vụ phức tạp tại backend.
+
+\subsection{Đối tượng sử dụng tài liệu}
+\begin{longtable}{|L{4cm}|L{10.5cm}|}
+\caption{Đối tượng sử dụng tài liệu}\\
+\hline
+\rowcolor{lightblue}\textbf{Đối tượng} & \textbf{Mục đích sử dụng} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Đối tượng} & \textbf{Mục đích sử dụng} \\\hline
+\endhead
+
+Nhóm phát triển AIoT & Hiện thực camera, AI inference, local storage và đồng bộ Edge--Server. \\\hline
+Nhóm Backend/Web & Hiện thực API, dữ liệu attendance, tài khoản, correction request và dashboard. \\\hline
+Nhóm kiểm thử & Xây dựng ca kiểm thử dựa trên F01--F13, N01--N22 và các luồng Use Case. \\\hline
+Giảng viên/Hội đồng & Đánh giá phạm vi, tính nhất quán, mức độ đáp ứng yêu cầu AIoT. \\\hline
+\end{longtable}
+
+\subsection{Định nghĩa, thuật ngữ và quy ước}
+\begin{longtable}{|L{3.8cm}|L{10.7cm}|}
+\caption{Định nghĩa, thuật ngữ và quy ước}\\
+\hline
+\rowcolor{lightblue}\textbf{Thuật ngữ} & \textbf{Định nghĩa trong tài liệu} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Thuật ngữ} & \textbf{Định nghĩa trong tài liệu} \\\hline
+\endhead
+
+AIoT & Artificial Intelligence of Things; kết hợp AI với thiết bị IoT/Edge. \\\hline
+ESP32-CAM & Phần cứng Edge có camera được chốt cho prototype; chịu trách nhiệm thu ảnh và chạy/xử lý luồng AI theo kiến trúc đồ án. \\\hline
+Face Detection & Xác định sự tồn tại và vị trí khuôn mặt trong ảnh/frame. \\\hline
+Face Recognition & So sánh khuôn mặt hợp lệ với Face Data đã đăng ký để xác định danh tính. \\\hline
+Recognition Threshold & Ngưỡng quyết định Recognized/Unknown; giá trị do mô hình và bộ Validation xác định. Không ấn định một con số dùng chung trong SRS, nhưng phải khóa ngưỡng, mô hình và phiên bản thư viện mẫu trước nghiệm thu. \\\hline
+Face Data & Mẫu đặc trưng khuôn mặt (embedding/template) có gắn Employee ID và phiên bản mô hình; Server giữ bản chính, Edge giữ bản sao đã đồng bộ để so khớp khi offline. Ảnh đăng ký không đồng nghĩa với mẫu đặc trưng. \\\hline
+Detection Record & Bản ghi một lần nhận diện hợp lệ: ID hoặc Unknown, thời gian, ảnh, kết quả và confidence/similarity. \\\hline
+Attendance Record & Bản ghi tổng hợp theo Employee/ngày, chứa check-in, thời điểm nhận diện cuối cùng được dùng làm check-out ước tính và trạng thái. Check-out ước tính không xác nhận chính xác thời điểm Employee rời nơi làm việc. \\\hline
+Manager Mode & Chế độ quản trị cục bộ được mở sau khi xác thực khuôn mặt một Manager. Attendance Mode bị tạm dừng trong chế độ này. \\\hline
+Attendance Mode & Chế độ mặc định khi Edge hoạt động; camera liên tục tìm khuôn mặt để nhận diện và tạo detection. \\\hline
+Unknown Person & Người có khuôn mặt đầu vào hợp lệ nhưng không đạt threshold với bất kỳ Face Data đã đăng ký nào. \\\hline
+Must/Should/Could & Mức ưu tiên yêu cầu: bắt buộc / nên có / có thể có. \\\hline
+\end{longtable}
+
+
+
+\subsection{Tiêu chuẩn trình bày và quy ước đặc tả}
+Tài liệu sử dụng bố cục SRS một cột theo cách tổ chức của mẫu EIP/IEEE 830 và mẫu AIoT được cung cấp \cite{eip}; tham chiếu nguyên tắc đặc tả yêu cầu ISO/IEC/IEEE 29148:2018 \cite{ieee29148}. Các hình được mô hình hóa theo UML 2.5.1 \cite{uml}, tài liệu tham khảo đánh số theo cách trích dẫn IEEE. Bố cục ba mục tiêu của mã nguồn gốc được giữ nguyên; không chuyển nội dung đặc tả thành các mục của một bài báo nghiên cứu.
+
+Các từ \textbf{phải} và \must{} biểu thị yêu cầu bắt buộc. Mã U, F và N được giữ từ v1.1; C là ràng buộc hiện thực; AT là kiểm thử nghiệm thu. Dùng byte/KiB/MiB nhất quán: $1\,\mathrm{KiB}=1024$ byte và $1\,\mathrm{MiB}=1024^2$ byte.
+
+\subsection{Phạm vi sản phẩm và góc nhìn hệ thống}
+Hệ thống gồm bốn khối logic chính: Edge AI, Server/Backend, dữ liệu lưu trữ và các giao diện người dùng. Server là \textbf{source of truth} đối với Employee/Face Data; Edge giữ bản sao cục bộ để nhận diện và hoạt động offline.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\draw[boundary] (0,5.6) rectangle (7.0,18.0);
+\draw[thick] (0,18)--(0.25,18.25)--(7.25,18.25)--(7.25,5.85)--(7,5.6) (7,18)--(7.25,18.25);
+\node[align=center] at (3.5,17.2){\texttt{<<device>>} ESP32-CAM\\\textbf{EDGE -- nhận diện tại thiết bị}};
+\node[draw,align=center,text width=5.8cm,minimum height=0.8cm] (cam) at (3.5,15.6){\texttt{<<device>>} Camera};
+\node[draw,align=center,text width=5.8cm,minimum height=1.8cm] (ai) at (3.5,13.6){\texttt{<<executionEnvironment>>} Firmware\\Phát hiện / trích xuất đặc trưng / so khớp\\Mô hình đã nạp trong Flash};
+\node[draw,align=center,text width=5.8cm,minimum height=1.5cm] (gallery) at (3.5,11.35){\texttt{<<artifact>>} Thư viện mẫu cục bộ\\Employee ID + role + embedding + phiên bản\\Flash cache; bản làm việc trong PSRAM};
+\node[draw,align=center,text width=5.8cm,minimum height=1.5cm] (queue) at (3.5,8.95){\texttt{<<artifact>>} Queue trong PSRAM\\Detection ID + metadata + JPEG\\Tối đa 20 bản ghi; không bền qua mất điện};
+\node[draw,align=center,text width=5.8cm,minimum height=0.8cm] (net) at (3.5,6.8){\texttt{<<executionEnvironment>>} HTTPS client};
+\draw[msg] (cam)--(ai);\draw (ai)--(gallery);\draw[msg] (gallery)--(queue);\draw[msg] (queue)--(net);
+\draw[boundary] (9,5.6) rectangle (16,18.0);
+\node[align=center] at (12.5,17.2){\texttt{<<node>>} SERVER\\\textbf{Dữ liệu chính và nghiệp vụ}};
+\node[draw,align=center,text width=5.8cm,minimum height=1.8cm] (api) at (12.5,14.9){\texttt{<<executionEnvironment>>} Backend / API\\Nhận bản ghi; kiểm tra ID; tổng hợp attendance\\Phân quyền Web; hiệu chỉnh; CSV};
+\node[draw,align=center,text width=5.8cm,minimum height=2.0cm] (db) at (12.5,11.5){\texttt{<<executionEnvironment>>} Database quan hệ\\Employee / FaceTemplate / WebAccount\\Detection / Attendance / Correction / Audit\\Bản chính có thẩm quyền};
+\node[draw,align=center,text width=5.8cm,minimum height=1.5cm] (images) at (12.5,8.3){\texttt{<<artifact>>} Kho ảnh phía Server\\JPEG detection; DB chỉ lưu tham chiếu\\Thời hạn ảnh detection tối đa 30 ngày};
+\draw (api)--(db);\draw (db)--(images);
+\draw[<->,semithick] (7,6.8)--node[above,font=\scriptsize]{HTTPS}node[below,font=\scriptsize]{Internet}(9,6.8);
+\node[draw,align=center,text width=6.5cm,minimum height=1.9cm] (local) at (3.5,2.9){\texttt{<<device>>} Laptop / trình duyệt cục bộ\\Hiển thị kết quả; thao tác Manager Mode\\Giao tiếp LAN với Edge; không chạy nhận diện};
+\node[draw,align=center,text width=6.5cm,minimum height=1.9cm] (web) at (12.5,2.9){\texttt{<<device>>} Trình duyệt Web\\Employee Portal / Manager Portal\\Truy cập Backend qua HTTPS / Internet};
+\draw[<->,semithick] (local.north)--node[right,font=\scriptsize]{LAN}(3.5,5.6);
+\draw[<->,semithick] (web.north)--node[right,font=\scriptsize]{HTTPS}(12.5,5.6);
+\end{tikzpicture}}
+\caption{Triển khai UML: AI ở Edge, camera và kết nối thuộc IoT, Internet nối Edge với Server chứa database và kho ảnh.}
+\label{fig:edge-server}
+\end{figure}
+
+\subsubsection{Trách nhiệm AI, IoT và Internet}
+\textbf{AI:} ESP32-CAM chạy mô hình phát hiện khuôn mặt và tạo biểu diễn đặc trưng; phép so khớp với các mẫu nhân viên cũng thực hiện ở Edge. \textbf{IoT:} camera thu ảnh, firmware điều phối chế độ nhận diện/quản trị, bộ đệm và kết nối; laptop chỉ là giao diện điều khiển/hiển thị đã có trong phạm vi. \textbf{Internet:} Edge gửi Detection Record và ảnh đến Backend, nhận bản cập nhật Employee/Face Data; người dùng Web truy cập dữ liệu đã ghi nhận tại Server.
+
+Việc database chính đặt ở Server \textbf{không làm ESP32-CAM chỉ còn là thiết bị chụp ảnh}: thiết bị có sẵn mô hình và \textbf{bản sao mẫu đặc trưng} để so khớp cục bộ. Server không cần tham gia từng lần suy luận. Khi mất mạng, Edge dùng phiên bản thư viện mẫu đã đồng bộ gần nhất; các cập nhật mới trên Server chỉ có hiệu lực tại Edge sau khi được đồng bộ thành công.
+
+\subsubsection{Vị trí, bản chính và vòng đời dữ liệu}
+\begin{longtable}{|L{3.0cm}|L{3.5cm}|L{7.65cm}|}
+\caption{Phân bố dữ liệu giữa Edge và Server.}\label{tab:data-location}\\\hline
+\rowcolor{lightblue}\textbf{Dữ liệu} & \textbf{Vị trí} & \textbf{Vai trò và vòng đời}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Dữ liệu} & \textbf{Vị trí} & \textbf{Vai trò và vòng đời}\\\hline
+\endhead
+
+Mô hình AI và cấu hình chuẩn hóa & Flash của ESP32-CAM & Tham số đã học, không phải toàn bộ ảnh Train. Chốt phiên bản, kích thước, thư viện và hash trước nghiệm thu.\\\hline
+Employee / FaceTemplate & Database chính trên Server & Danh tính, role, template và phiên bản mô hình; là bản chính có thẩm quyền. Không lưu bộ dữ liệu huấn luyện trên ESP32-CAM.\\\hline
+Bản sao nhận diện cục bộ & Flash cache của Edge; nạp vào PSRAM để so khớp & Chỉ Employee ID, tên cần cho hiển thị, role, embedding và phiên bản; tối đa 50 nhân viên, tối đa 128 KiB payload.\\\hline
+Queue Detection Record & PSRAM của Edge & Tối đa 20 bản ghi, mỗi ảnh JPEG $\leq32$ KiB, metadata $\leq512$ byte. Chỉ bỏ bản chờ sau ACK đã commit; không bảo toàn qua mất nguồn.\\\hline
+Detection / Attendance / Correction / Audit / Account & Database quan hệ tại Server & Lưu lịch sử nghiệp vụ, danh tính liên kết, hash mật khẩu, kết quả hiệu chỉnh; khóa duy nhất Detection ID chống ghi trùng.\\\hline
+Ảnh detection & Kho tệp/object storage trên Server & DB lưu đường dẫn/khóa ảnh, không bắt buộc chứa byte JPEG trong bảng. Ảnh chỉ Manager được phép truy cập và bị xóa trong tối đa 30 ngày.\\\hline
+Dữ liệu Train / Validation / Test & Máy phát triển hoặc máy kiểm thử & Dùng chọn mô hình/ngưỡng và đánh giá; tách khỏi kho nghiệp vụ và không cần truy vấn trong mỗi lượt nhận diện.\\\hline
+\end{longtable}
+
+Database và kho ảnh có thể cùng đặt trên một máy Server trong prototype; vẫn phải phân biệt vai trò và dung lượng. Edge không triển khai toàn bộ DBMS, không sao chép lịch sử 30 ngày, tài khoản web hoặc Audit History về thiết bị. Phép tính dung lượng cache và queue được chốt ở Mục~\ref{sec:memory-budget}.
+
+
+\subsubsection{Quy trình xử lý từ người dùng đến kết quả}
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+\item \textbf{Người dùng tiếp cận camera (1).} Nhân viên hoặc người quản lý đứng trong vùng quan sát, mỗi lần một người, ở khoảng cách dự kiến khoảng 0,5 m. Camera tiếp nhận hình ảnh khi thiết bị ở chế độ điểm danh.
+\item \textbf{Thiết bị nhận diện tại chỗ (2).} ESP32-CAM phát hiện khuôn mặt, kiểm tra chất lượng ảnh và so khớp với dữ liệu khuôn mặt đã lưu cục bộ. Ảnh không hợp lệ hoặc có nhiều khuôn mặt được báo lỗi và không tạo bản ghi; ảnh hợp lệ được phân loại thành nhân viên đã đăng ký hoặc người chưa xác định.
+\item \textbf{Phản hồi ban đầu (3).} Giao diện cục bộ hiển thị kết quả nhận diện cùng thời gian, hoặc thông báo yêu cầu thử lại. Kết quả hợp lệ tạo bản ghi phát hiện có định danh duy nhất, thời gian, kết quả và ảnh tương ứng; người chưa xác định không được tính điểm danh.
+\item \textbf{Chuyển dữ liệu và xử lý nghiệp vụ (4).} Khi Internet khả dụng, thiết bị gửi bản ghi đến máy chủ. Nếu mất kết nối, bản ghi được đưa vào hàng đợi cục bộ và gửi bù sau khi mạng phục hồi. Máy chủ kiểm tra định danh để tránh ghi trùng; đối với nhân viên hợp lệ, lần ghi nhận đầu tiên trong ngày tạo giờ vào và lần mới nhất cập nhật giờ ra ước tính, đồng thời xác định trạng thái đi muộn hoặc về sớm theo cấu hình.
+\item \textbf{Lưu trữ kết quả (5).} Cơ sở dữ liệu lưu nhân viên, thông tin nhận diện, lịch sử điểm danh và lịch sử hiệu chỉnh; kho ảnh lưu hình phát hiện theo thời hạn lưu giữ quy định. Máy chủ quản lý dữ liệu nhân viên và đồng bộ bản cập nhật cần thiết về thiết bị.
+\item \textbf{Trả kết quả trên website (6).} Nhân viên đăng nhập để xem điểm danh của mình và gửi yêu cầu điều chỉnh nếu có sai lệch. Người quản lý xem tổng hợp, đối chiếu lịch sử phát hiện, duyệt hoặc chỉnh sửa điểm danh có lưu vết, và xuất tệp CSV. Kết quả hiển thị dựa trên dữ liệu đã được máy chủ ghi nhận, không dựa trực tiếp trên ảnh camera chưa xử lý.
+\end{enumerate}
+
+
+\subsection{Các lớp thành phần của hệ thống}
+Kiến trúc hệ thống được phân thành năm lớp chức năng:
+\begin{longtable}{|L{3.8cm}|L{10.7cm}|}
+\caption{Các lớp thành phần của hệ thống}\\
+\hline
+\rowcolor{lightblue}\textbf{Lớp} & \textbf{Vai trò} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Lớp} & \textbf{Vai trò} \\\hline
+\endhead
+
+Business/User Needs & Điểm danh tự động, minh bạch dữ liệu, giảm thao tác thủ công. \\\hline
+Application Services & Web Manager/Employee, dashboard, correction request, CSV, local Manager Mode. \\\hline
+Data \& Backend & Employee, Face Data, Detection History, Attendance, Audit History; rule check-in/check-out/status. \\\hline
+AI/Edge & Face detection, kiểm tra đầu vào, face recognition, threshold, local cache/queue. \\\hline
+Physical / Connectivity & ESP32-CAM, camera, mạng kết nối Edge--Server, laptop chạy local interface. \\\hline
+\end{longtable}
+
+\subsection{Lớp người dùng, đặc điểm và quyền truy cập}
+\begin{longtable}{|L{3.4cm}|L{11.1cm}|}
+\caption{Lớp người dùng, đặc điểm và quyền truy cập}\\
+\hline
+\rowcolor{lightblue}\textbf{Tác nhân người dùng} & \textbf{Vai trò/quyền chính} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Tác nhân người dùng} & \textbf{Vai trò/quyền chính} \\\hline
+\endhead
+
+Employee & Được nhận diện và điểm danh; đăng nhập web; xem attendance của bản thân; gửi correction request; đổi password. \\\hline
+Manager & Là một Employee có role Manager; vẫn được điểm danh; có quyền Web Admin; được xác thực bằng khuôn mặt để vào Manager Mode và Add/Edit/Delete Employee. \\\hline
+\end{longtable}
+
+\subsubsection{Quyền truy cập web của nhân viên}
+Employee chỉ truy cập dữ liệu attendance của chính mình, có thể đổi password và tạo correction request. Employee không được trực tiếp sửa Attendance Record.
+
+\subsubsection{Quyền truy cập web của người quản lý}
+Manager xem dashboard, attendance theo ngày, Detection History, Unknown detections, correction requests; có thể chỉnh sửa Attendance Record nhưng không được xóa record; có thể xuất CSV.
+
+\subsubsection{Quyền truy cập cục bộ của người quản lý}
+Các thao tác Add/Edit/Delete Employee trên Local Control Interface yêu cầu xác thực khuôn mặt Manager để mở Manager Mode. Manager Mode hết hạn sau 3 phút không hoạt động.
+
+
+\section{Mục tiêu và yêu cầu chức năng}
+
+\subsection{Phân rã yêu cầu và phạm vi đường cơ sở}
+
+Hệ thống điểm danh AIoT dành cho đơn vị có 10--50 nhân viên, sử dụng thiết bị nhận diện khuôn mặt tại chỗ, đồng bộ dữ liệu và cung cấp công cụ quản lý điểm danh có phân quyền. Ba mục tiêu chính dưới đây được cụ thể hóa thông qua Use Case và yêu cầu chức năng.
+
+\subsubsection{Ba mục tiêu và tiêu chí đo lường}
+Tất cả số liệu là yêu cầu phải đo kiểm, không phải kết quả đã được chứng minh trên board.
+\begin{longtable}{|L{0.8cm}|L{13.35cm}|}
+\caption{Tiêu chí đo lường cho ba mục tiêu G1--G3.}\label{tab:smart-attendance}\\\hline
+\rowcolor{lightblue}\textbf{Mã} & \textbf{Kết quả cụ thể và tiêu chí đo}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Mã} & \textbf{Kết quả cụ thể và tiêu chí đo}\\\hline
+\endhead
+
+G1 & Nhận diện tối đa 50 nhân viên tại Edge; độ chính xác đúng danh tính $\geq90\%$ trên tập Test độc lập; phản hồi local $\leq3$ s với đầu vào hợp lệ. Thêm/sửa/xóa qua Manager Mode, tự thoát sau 180 s không hoạt động; template cache không vượt 128 KiB. AT01--AT05 kiểm chứng.\\\hline
+G2 & Bản ghi online được Server commit/ACK trong $\leq5$ s. Duy trì nhận diện offline với queue tối thiểu 20 bản ghi trong giới hạn ảnh; đồng bộ hết 20 bản chờ trong $\leq120$ s sau khi kênh ổn định. Gửi lại 100 lần cùng ID chỉ có một bản ghi; tổng hợp đúng ngày và trạng thái. AT06--AT10 kiểm chứng.\\\hline
+G3 & Website thực thi đúng hai vai trò; 100\% của ít nhất 20 thao tác sửa được kiểm thử có audit đầy đủ; Employee không sửa trực tiếp attendance; CSV UTF-8 đủ sáu cột bắt buộc và đúng dữ liệu lọc. AT11--AT14 kiểm chứng.\\\hline
+\end{longtable}
+Các mục tiêu gắn với đúng nhu cầu điểm danh (R); có phạm vi cụ thể (S), thước đo và cỡ mẫu (M). Tính khả thi (A) được kiểm tra bằng benchmark tài nguyên của đúng ESP32-CAM, không suy ra chỉ từ dung lượng Flash hoặc ví dụ chạy trên chip khác. Chỉ lựa chọn mô hình đáp ứng đồng thời chất lượng, bộ nhớ và độ trễ.
+
+\subsubsection{Quy ước và ranh giới Use Case}
+Ranh giới trong các hình sau bao gồm \textbf{ESP32-CAM, Backend, database và giao diện Web/local} do nhóm xây dựng. Vì vậy Edge, Server, mô hình AI và database là thành phần bên trong, không phải tác nhân bên ngoài. Các tác nhân gồm người đứng trước camera, Employee và Manager; Manager đồng thời có quyền Employee.
+
+Liên kết tác nhân--Use Case là đường liền. \texttt{<<include>>} đi từ ca sử dụng bao hàm đến hành vi bắt buộc được dùng lại. \texttt{<<extend>>} đi từ hành vi mở rộng về ca sử dụng cơ sở, kèm điều kiện và điểm mở rộng. Các mũi tên này không biểu diễn thứ tự thời gian; thứ tự và nhánh lỗi được đặc tả trong sơ đồ tuần tự riêng.
+
+U002 bao hàm U007 theo nghĩa \textit{bảo đảm xác thực Manager hợp lệ}: kiểm tra phiên hiện tại, xác thực khi chưa có/hết hạn; xóa vẫn phải xác thực lại theo N16. U007 dùng mô-đun nhận diện chung, nhưng không bao hàm U001 vì xác thực quản trị không được tạo attendance. U003 bao hàm U008 để hoàn tất một lần đồng bộ; khi offline, ca đồng bộ đang chờ, chưa được coi là Synced. U004 mở rộng U008 tại \textit{EP1: bản ghi mới hợp lệ được chấp nhận} khi kết quả là Recognized; Unknown và ID trùng không tổng hợp lại. U005/U006 bao hàm nhánh kiểm tra quyền của U009, không bắt người dùng phải mở màn hình lịch sử trước mọi thao tác.
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\draw[boundary] (1.7,-1.2) rectangle (14.5,19.0);
+\node[align=center,font=\small\bfseries] at (8.1,18.45){HỆ THỐNG ĐIỂM DANH AIoT -- G1, G2, G3};
+\umlactor{0.2}{16.8}{Người trước\\camera}
+\umlactor{0.2}{3.8}{Employee}
+\umlactor{16.0}{13.5}{Manager}
+\node[ucase] (u1) at (5.1,16.7){U001\\Nhận diện và ghi sự kiện};
+\node[ucase] (u2) at (11.7,16.7){U002\\Quản lý nhân viên và Face Data};
+\node[ucase] (u7) at (11.7,13.1){U007\\Xác thực Manager Mode};
+\node[ucase] (u3) at (5.1,9.8){U003\\Đồng bộ khi mạng gián đoạn};
+\node[ucase] (u8) at (11.7,9.8){U008\\Lưu, kiểm tra bản ghi\\\scriptsize EP1: Chấp nhận bản ghi mới};
+\node[ucase] (u4) at (11.7,6.8){U004\\Tổng hợp điểm danh};
+\node[ucase] (u5) at (5.1,3.4){U005\\Tra cứu và hiệu chỉnh Web};
+\node[ucase] (u9) at (11.7,3.4){U009\\Lịch sử và quyền truy cập};
+\node[ucase] (u6) at (5.1,0.25){U006\\Xuất báo cáo CSV};
+\draw (0.5,16.7)--(u1.west);
+\draw (0.5,3.65)--(u5.west);
+\draw (0.5,3.4)--(1.1,3.4)--(1.1,5.0)--(11.7,5.0)--(u9.north);
+\draw (15.7,13.55)--(u2.east) (15.7,13.3)--(u7.east);
+\draw (15.7,13.1)--(15.0,13.1)--(15.0,3.4)--(u9.east);
+\draw (16.0,12.7)--(16.0,0.25)--(u6.east);
+\draw[include] (u2)--node[right,font=\scriptsize]{\texttt{<<include>>}}(u7);
+\draw[include] (u3)--node[above,font=\scriptsize]{\texttt{<<include>>}}(u8);
+\draw[extend] (u4)--node[left,align=right,font=\scriptsize]{\texttt{<<extend>>}\\{[mới, hợp lệ, Recognized]}}(u8);
+\draw[include] (u5)--node[above,font=\scriptsize]{\texttt{<<include>>}}(u9);
+\draw[include] (u6)--node[above,sloped,font=\scriptsize]{\texttt{<<include>>}}(u9);
+\node[umlnote,text width=3.5cm] at (5.1,13.1){U001 chuyển sự kiện cho U003 bất đồng bộ. Luồng này thể hiện trong sơ đồ tuần tự; không dùng include để buộc nhận diện chờ Server.};
+\end{tikzpicture}}
+\caption{Use Case tổng thể: giữ U001--U009; tác nhân đặt ngoài ranh giới phát triển.}\label{fig:overall-attendance}
+\end{figure}
+
+\subsection{Mục tiêu G1: Nhận diện và quản lý danh tính}
+
+\subsubsection{Mục tiêu}
+
+\begin{center}\fcolorbox{reqblue}{lightblue}{\begin{minipage}{0.91\textwidth}\textbf{G1.} ESP32-CAM nhận diện tối đa 50 nhân viên, đúng danh tính $\geq90\%$ trên Test độc lập và phản hồi local $\leq3$ s; quản lý danh tính qua Manager Mode, tự hết hạn sau 180 s không thao tác. Kiểm chứng bằng AT01--AT05.\end{minipage}}\end{center}
+
+\subsubsection{Cơ sở lựa chọn}
+
+Nhận diện tại thiết bị là năng lực cốt lõi của hệ thống điểm danh tự động, giúp giảm thao tác thủ công và hạn chế phụ thuộc vào máy chủ. Cơ chế xác thực người quản lý và quản lý dữ liệu khuôn mặt duy trì tính hợp lệ của danh tính dùng trong điểm danh.
+
+\subsubsection{Sơ đồ Use Case}
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\draw[boundary] (1.8,0) rectangle (14.0,7.1);
+\node[font=\small\bfseries] at (7.9,6.6){G1 -- Nhận diện và quản lý danh tính};
+\umlactor{0.3}{4.6}{Người trước\\camera}
+\umlactor{15.4}{3.1}{Manager}
+\node[ucase] (u1) at (5.1,4.8){U001\\Nhận diện và ghi sự kiện};
+\node[ucase] (u2) at (11.3,4.8){U002\\Quản lý nhân viên và Face Data};
+\node[ucase] (u7) at (11.3,1.5){U007\\Xác thực Manager Mode};
+\draw (0.6,4.6)--(u1.west);
+\draw (15.1,3.2)--(u2.east) (15.1,3.0)--(u7.east);
+\draw[include] (u2)--node[right,font=\scriptsize]{\texttt{<<include>>}}(u7);
+\node[umlnote,text width=3.6cm] at (5.1,1.5){Xác thực U007 dùng chung mô-đun AI nhưng không gọi U001 tạo bản ghi điểm danh. Phiên quản trị hết hạn sau 180 s không hoạt động.};
+\end{tikzpicture}}
+\caption{Use Case G1: nhận diện U001 độc lập với việc xác thực quản trị U007.}\label{fig:g1-usecase}
+\end{figure}
+
+
+
+\subsubsection{Đặc tả Use Case}
+
+\paragraph{U001 -- Nhận diện khuôn mặt và ghi nhận sự kiện}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U001 -- Nhận diện khuôn mặt và ghi nhận sự kiện}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U001 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U001 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Nhận diện khuôn mặt và ghi nhận sự kiện \\ \hline
+\textbf{Tóm tắt} & Camera phát hiện và nhận diện người trước thiết bị, phân biệt nhân viên đã đăng ký với người chưa xác định và tạo dữ liệu nhận diện hợp lệ. \\ \hline
+\textbf{Tác nhân} & Người đứng trước camera, gồm Employee, Manager hoặc người chưa đăng ký. \\ \hline
+\textbf{Điều kiện tiên quyết} & Thiết bị đã khởi động; camera và mô hình sẵn sàng; dữ liệu khuôn mặt cục bộ đã được nạp. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Kết quả nhận diện được hiển thị.
+\item Bản ghi hợp lệ sẵn sàng để đồng bộ.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Camera theo dõi hình ảnh và phát hiện khuôn mặt.
+\item Nếu chỉ có một khuôn mặt đủ rõ, thiết bị so khớp dữ liệu đã đăng ký.
+\item Thiết bị hiển thị tên nhân viên hoặc trạng thái không xác định.
+\item Thiết bị tạo bản ghi gồm mã sự kiện, thời gian, kết quả và ảnh.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Không có khuôn mặt: tiếp tục giám sát.
+\item Ảnh không rõ hoặc có nhiều khuôn mặt: yêu cầu thử lại, không tạo bản ghi.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U002 -- Quản lý nhân viên và dữ liệu khuôn mặt}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U002 -- Quản lý nhân viên và dữ liệu khuôn mặt}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U002 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U002 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Quản lý nhân viên và dữ liệu khuôn mặt \\ \hline
+\textbf{Tóm tắt} & Người quản lý đăng ký, cập nhật hoặc xóa nhân viên cùng dữ liệu khuôn mặt và tài khoản có liên quan. \\ \hline
+\textbf{Tác nhân} & Người quản lý; nhân viên được đăng ký. \\ \hline
+\textbf{Điều kiện tiên quyết} & Người quản lý được xác thực bằng khuôn mặt; máy chủ khả dụng. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Dữ liệu nhân viên và dữ liệu khuôn mặt nhất quán.
+\item Chế độ quản trị tự thoát sau 3 phút không hoạt động.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Người quản lý mở chế độ quản trị và chọn thao tác.
+\item Khi thêm, nhập mã, tên, vai trò và chụp khuôn mặt hợp lệ.
+\item Khi sửa, cập nhật thông tin và đăng ký lại khuôn mặt.
+\item Khi xóa, xác nhận thao tác và xác thực người quản lý lần nữa.
+\item Máy chủ lưu thay đổi và cập nhật dữ liệu khuôn mặt tại thiết bị.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Mã hoặc khuôn mặt trùng: từ chối tạo mới.
+\item Đăng ký lại thất bại: giữ nguyên dữ liệu trước đó.
+\item Mất kết nối máy chủ: không xác nhận thay đổi.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U007 -- Xác thực và mở chế độ quản trị}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U007 -- Xác thực và mở chế độ quản trị}\\
+\hline
+\textbf{Use Case ID} & U007 \\ \hline
+\endfirsthead
+\hline
+\textbf{Use Case ID} & U007 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Xác thực và mở chế độ quản trị \\ \hline
+\textbf{Tóm tắt} & Người quản lý xác thực khuôn mặt trước khi thao tác dữ liệu nhân viên tại thiết bị. \\ \hline
+\textbf{Tác nhân} & Người quản lý (Manager). \\ \hline
+\textbf{Điều kiện tiên quyết} & Camera, mô hình và dữ liệu Manager đã có tại Edge; đang ở Attendance Mode hoặc đang kiểm tra một phiên Manager Mode. Manager đầu tiên được cấu hình trong quá trình triển khai ban đầu. \\ \hline
+\textbf{Kết quả} & Chế độ quản trị được mở cho người quản lý hợp lệ; chế độ điểm danh tạm dừng. \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Người quản lý yêu cầu thao tác quản trị; hệ thống kiểm tra phiên Manager hiện có.
+\item Nếu chưa có phiên hợp lệ hoặc thao tác xóa yêu cầu xác thực lại, Edge thu ảnh và so khớp dữ liệu Manager đã đồng bộ.
+\item Chỉ danh tính có role Manager mới được mở/duy trì phiên; Attendance Mode tạm dừng. Xác thực không tạo bản ghi điểm danh.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Xác thực thất bại: từ chối truy cập và duy trì chế độ điểm danh.
+\item Không thao tác trong 3 phút: tự động kết thúc chế độ quản trị.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ yêu cầu về thời gian vận hành, hiệu năng, độ tin cậy và bảo mật tại Chương 3. \\ \hline
+\end{longtable}
+
+\subsubsection{Sơ đồ tuần tự UML cho G1}
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\foreach \x/\name in {0.8/Manager,4.8/Edge + giao diện local,9.4/Backend,13.8/Database}{\node[participant,text width=2.8cm] at (\x,0){\name};\draw[lifeline] (\x,-0.45)--(\x,-15.3);}
+\draw[msg] (0.8,-1.2)--node[above,font=\scriptsize]{Yêu cầu Add / Edit / Delete}(4.8,-1.2);
+\draw[msg] (4.8,-2.0)--(5.45,-2.0)--node[right,font=\scriptsize]{U007: kiểm tra phiên / xác thực mặt}(5.45,-2.5)--(4.8,-2.5);
+\draw[thick] (0,-3.1) rectangle (15.3,-13.7);
+\node[anchor=north west,font=\scriptsize] at (0,-3.1){\textbf{alt} [Manager hợp lệ; Server khả dụng]};
+\draw[msg] (4.8,-4.4)--node[above,font=\scriptsize]{Thay đổi + Face Data + phiên bản}(9.4,-4.4);
+\draw[msg] (9.4,-5.6)--node[above,font=\scriptsize]{Kiểm tra ID; giao dịch cập nhật}(13.8,-5.6);
+\draw[ret] (13.8,-6.7)--node[above,font=\scriptsize]{Commit; phiên bản mới}(9.4,-6.7);
+\draw[ret] (9.4,-7.8)--node[above,font=\scriptsize]{Snapshot / thay đổi mẫu đã commit}(4.8,-7.8);
+\draw[msg] (4.8,-8.5)--(5.45,-8.5)--node[right,font=\scriptsize]{Kiểm tra model/hash; thay cache nguyên vẹn}(5.45,-9.0)--(4.8,-9.0);
+\draw[ret] (4.8,-10.0)--node[above,font=\scriptsize]{Hoàn tất khi cache đã cập nhật}(0.8,-10.0);
+\draw[dashed] (0,-10.7)--(15.3,-10.7);
+\node[anchor=north west,font=\scriptsize] at (0,-10.75){[xác thực / dữ liệu / mạng / đồng bộ cache lỗi]};
+\draw[ret] (4.8,-12.0)--node[above,font=\scriptsize]{Báo lỗi hoặc chưa hoàn tất; không báo thành công toàn bộ}(0.8,-12.0);
+\node[umlnote,text width=7.5cm] at (10.4,-12.8){Nếu Server đã commit nhưng Edge chưa áp dụng, giữ phiên bản cache cũ hợp lệ và đồng bộ tiếp; không diễn đạt đây là một giao dịch nguyên tử xuyên Server--Edge.};
+\draw[thick] (3.2,-14.1) rectangle (15.3,-15.3);
+\node[anchor=north west,font=\scriptsize] at (3.2,-14.1){\textbf{opt} [180 s không thao tác]};
+\node[font=\scriptsize] at (9.3,-14.85){Kết thúc Manager Mode; trở lại Attendance Mode};
+\end{tikzpicture}}
+\caption{Tuần tự G1: so khớp ở Edge; Server quản lý bản chính và phiên bản dữ liệu.}\label{fig:g1-sequence}
+\end{figure}
+
+\Needspace{12\baselineskip}
+\subsubsection{Yêu cầu chức năng}
+
+\begin{longtable}{|L{2.0cm}|L{6.1cm}|L{2.4cm}|L{3.85cm}|}
+\caption{Yêu cầu chức năng}\\
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endhead
+
+\texttt{F01} & Phát hiện và nhận diện một khuôn mặt hợp lệ & U001 & Bắt buộc \\ \hline
+\texttt{F02} & Hiển thị danh tính hoặc trạng thái chưa xác định; tạo bản ghi nhận diện & U001 & Bắt buộc \\ \hline
+\texttt{F03} & Xác thực và mở chế độ quản trị cục bộ & U007 & Bắt buộc \\ \hline
+\texttt{F04} & Thêm, cập nhật và xóa nhân viên, đăng ký lại dữ liệu khuôn mặt khi sửa & U002 & Bắt buộc \\ \hline
+\texttt{F05} & Đồng bộ dữ liệu nhân viên, khuôn mặt giữa máy chủ và thiết bị & U002 & Bắt buộc \\ \hline
+\end{longtable}
+
+
+\subsection{Mục tiêu G2: Đồng bộ và tổng hợp điểm danh}
+
+\subsubsection{Mục tiêu}
+
+\begin{center}\fcolorbox{reqblue}{lightblue}{\begin{minipage}{0.91\textwidth}\textbf{G2.} Bản ghi online được Server commit/ACK trong $\leq5$ s; lưu và gửi bù tối thiểu 20 bản ghi trong giới hạn bộ nhớ, hoàn tất backlog này trong $\leq120$ s sau khi mạng ổn định; không tạo trùng ID, tổng hợp đúng ngày công. Kiểm chứng bằng AT06--AT10.\end{minipage}}\end{center}
+
+\subsubsection{Cơ sở lựa chọn}
+
+Kết nối mạng tại nơi lắp đặt có thể gián đoạn, trong khi điểm danh cần tiếp diễn. Việc kiểm tra bản ghi tại máy chủ và xác định quy tắc tổng hợp thống nhất giúp duy trì lịch sử điểm danh nhất quán và truy xuất được.
+
+\subsubsection{Sơ đồ Use Case}
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\draw[boundary] (0,0) rectangle (15.0,8.3);
+\node[font=\small\bfseries] at (7.5,7.8){G2 -- Đồng bộ và tổng hợp điểm danh};
+\node[ucase] (u3) at (3.4,5.8){U003\\Đồng bộ khi mạng gián đoạn};
+\node[ucase] (u8) at (11.5,5.8){U008\\Lưu, kiểm tra bản ghi\\\scriptsize EP1: Chấp nhận bản ghi mới};
+\node[ucase] (u4) at (11.5,1.7){U004\\Tổng hợp điểm danh};
+\draw[include] (u3)--node[above,font=\scriptsize]{\texttt{<<include>>}}(u8);
+\draw[extend] (u4)--node[left,align=right,font=\scriptsize]{\texttt{<<extend>>}\\{[mới, hợp lệ, Recognized]}}(u8);
+\node[umlnote,text width=4.8cm] at (3.5,2.5){U003 được kích hoạt từ queue sau U001. Khi offline, ca đồng bộ chờ, chưa hoàn tất. Edge, Server và database đều là thành phần trong hệ thống; không thêm tác nhân giả để biểu diễn lịch chạy nền.};
+\end{tikzpicture}}
+\caption{Use Case G2: đồng bộ hoàn tất sau kiểm tra/lưu; chỉ Recognized mới tạo attendance.}\label{fig:g2-usecase}
+\end{figure}
+
+
+
+\subsubsection{Đặc tả Use Case}
+
+\paragraph{U003 -- Đồng bộ dữ liệu khi kết nối gián đoạn}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U003 -- Đồng bộ dữ liệu khi kết nối gián đoạn}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U003 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U003 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Đồng bộ dữ liệu khi kết nối gián đoạn \\ \hline
+\textbf{Tóm tắt} & Thiết bị gửi các bản ghi nhận diện lên máy chủ, duy trì hàng đợi cục bộ khi mất kết nối và gửi bù khi kết nối trở lại. \\ \hline
+\textbf{Tác nhân} & Không có tác nhân ngoài trực tiếp; đây là hành vi nền sau U001. Edge và Server thuộc bên trong hệ thống. \\ \hline
+\textbf{Điều kiện tiên quyết} & Có bản ghi nhận diện hợp lệ từ U001. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Bản ghi được lưu trên máy chủ đúng một lần.
+\item Hoạt động nhận diện tiếp tục bằng dữ liệu cục bộ khi mất mạng.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Thiết bị kiểm tra kết nối máy chủ.
+\item Khi có kết nối, gửi bản ghi kèm mã sự kiện duy nhất.
+\item Máy chủ kiểm tra trùng lặp rồi lưu bản ghi.
+\item Thiết bị xóa mục đã xác nhận khỏi hàng đợi cục bộ.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Không có kết nối hoặc gửi thất bại: lưu vào hàng đợi.
+\item Khi kết nối phục hồi: tự động gửi lại và tránh ghi trùng.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U008 -- Lưu và kiểm tra bản ghi nhận diện}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U008 -- Lưu và kiểm tra bản ghi nhận diện}\\
+\hline
+\textbf{Use Case ID} & U008 \\ \hline
+\endfirsthead
+\hline
+\textbf{Use Case ID} & U008 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Lưu và kiểm tra bản ghi nhận diện \\ \hline
+\textbf{Tóm tắt} & Máy chủ tiếp nhận và kiểm tra bản ghi nhận diện trước khi dùng cho điểm danh. \\ \hline
+\textbf{Tác nhân} & Không có tác nhân ngoài trực tiếp; đây là hành vi nền sau U001. Edge và Server thuộc bên trong hệ thống. \\ \hline
+\textbf{Điều kiện tiên quyết} & Server nhận yêu cầu gửi bản ghi từ U003; chưa giả định dữ liệu đã commit hoặc Edge đã nhận ACK. \\ \hline
+\textbf{Kết quả} & Bản ghi hợp lệ được lưu một lần và gắn với danh tính hoặc trạng thái không xác định. \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Máy chủ nhận bản ghi kèm mã định danh và thời gian.
+\item Kiểm tra cấu trúc, tính hợp lệ và mã trùng.
+\item Lưu bản ghi hợp lệ vào lịch sử nhận diện.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Bản ghi trùng: không tạo thêm bản sao.
+\item Bản ghi không hợp lệ: từ chối và ghi nhận lỗi xử lý.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ yêu cầu về thời gian vận hành, hiệu năng, độ tin cậy và bảo mật tại Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U004 -- Tổng hợp dữ liệu điểm danh}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U004 -- Tổng hợp dữ liệu điểm danh}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U004 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U004 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Tổng hợp dữ liệu điểm danh \\ \hline
+\textbf{Tóm tắt} & Máy chủ tổng hợp các lần nhận diện hợp lệ thành thời gian vào, thời gian ra và trạng thái điểm danh theo ngày làm việc. \\ \hline
+\textbf{Tác nhân} & Không có tác nhân ngoài trực tiếp; hành vi được thực hiện sau U008 cho bản ghi Recognized mới, hợp lệ. \\ \hline
+\textbf{Điều kiện tiên quyết} & Máy chủ đã nhận bản ghi của nhân viên đã đăng ký. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Bản ghi điểm danh được tạo hoặc cập nhật.
+\item Lịch sử nhận diện gốc được giữ để đối chiếu.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Dựa trên Detection Record Recognized mới, hợp lệ đã qua U008; Unknown và ID trùng không tổng hợp lại.
+\item Lấy thời gian sớm nhất trong ngày phát sinh làm check-in tự động.
+\item Lấy thời gian muộn nhất làm check-out tự động ước tính; giữ giá trị hiệu chỉnh được Manager duyệt.
+\item Hệ thống xác định trạng thái theo giờ làm việc 08:30--17:30, từ thứ Hai đến thứ Sáu.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Chưa có bản ghi trong ngày làm việc: hiển thị vắng mặt khi tra cứu.
+\item Không có bản ghi trong cuối tuần: không tự coi là vắng mặt.
+\item Một ngày có thể đồng thời đi muộn và về sớm.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\subsubsection{Sơ đồ tuần tự UML cho G2}
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\foreach \x/\name in {0.8/Edge: U001,4.6/Queue PSRAM,9.3/Backend: U008,13.8/Database}{\node[participant,text width=2.8cm] at (\x,0){\name};\draw[lifeline] (\x,-0.45)--(\x,-16.0);}
+\draw[msg] (0.8,-1.2)--node[above,font=\scriptsize]{Enqueue ID + thời gian + kết quả + ảnh}(4.6,-1.2);
+\draw[ret] (4.6,-2.25)--node[above,font=\scriptsize]{Đã giữ tạm; Edge tiếp tục nhận diện}(0.8,-2.25);
+\draw[thick] (3.0,-2.9) rectangle (15.3,-15.4);
+\node[anchor=north west,font=\scriptsize] at (3,-2.9){\textbf{alt} [kênh online hoặc vừa phục hồi]};
+\draw[msg] (4.6,-4.1)--node[above,font=\scriptsize]{U003: HTTPS POST cùng Detection ID}(9.3,-4.1);
+\draw[msg] (9.3,-5.2)--node[above,font=\scriptsize]{Kiểm tra schema; khóa ID; ghi record}(13.8,-5.2);
+\draw[thick] (7.7,-5.9) rectangle (15,-9.0);
+\node[anchor=north west,font=\scriptsize] at (7.7,-5.9){\textbf{opt} [bản ghi mới, Recognized hợp lệ]};
+\draw[msg] (9.3,-7.05)--node[above,font=\scriptsize]{U004: min/max theo ngày phát sinh}(13.8,-7.05);
+\draw[ret] (13.8,-8.15)--node[above,font=\scriptsize]{Kết quả tổng hợp; không ghi đè hiệu chỉnh}(9.3,-8.15);
+\draw[ret] (13.8,-9.8)--node[above,font=\scriptsize]{Commit thành công / ID đã tồn tại}(9.3,-9.8);
+\draw[ret] (9.3,-10.9)--node[above,font=\scriptsize]{ACK Detection ID đã commit}(4.6,-10.9);
+\draw[msg] (4.6,-11.5)--(5.15,-11.5)--node[right,font=\scriptsize]{Xóa đúng mục đã ACK}(5.15,-12.0)--(4.6,-12.0);
+\draw[dashed] (3,-12.55)--(15.3,-12.55);
+\node[anchor=north west,font=\scriptsize] at (3,-12.6){[offline / timeout / mất ACK]};
+\node[umlnote,text width=9.7cm] at (9.1,-14.1){Giữ bản chờ; khi nối lại gửi lại đúng Detection ID. Server không tạo bản sao hoặc tổng hợp hai lần. Queue đầy phải báo lỗi và không xác nhận điểm danh đã được lưu.};
+\end{tikzpicture}}
+\caption{Tuần tự G2: queue không bền qua mất điện; retry có idempotency và ACK sau commit.}\label{fig:g2-sequence}
+\end{figure}
+
+\Needspace{12\baselineskip}
+\subsubsection{Yêu cầu chức năng}
+
+\begin{longtable}{|L{2.0cm}|L{6.1cm}|L{2.4cm}|L{3.85cm}|}
+\caption{Yêu cầu chức năng}\\
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endhead
+
+\texttt{F06} & Lưu hàng đợi cục bộ và đồng bộ bù khi phục hồi kết nối & U003 & Bắt buộc \\ \hline
+\texttt{F07} & Kiểm tra mã bản ghi và ngăn lưu trùng & U008 & Bắt buộc \\ \hline
+\texttt{F08} & Tổng hợp thời điểm nhận diện đầu tiên và cuối cùng trong ngày & U004 & Bắt buộc \\ \hline
+\texttt{F09} & Xác định trạng thái đi muộn, về sớm và vắng mặt theo lịch làm việc & U004 & Bắt buộc \\ \hline
+\end{longtable}
+
+
+\subsection{Mục tiêu G3: Quản lý và khai thác dữ liệu điểm danh}
+
+\subsubsection{Mục tiêu}
+
+\begin{center}\fcolorbox{reqblue}{lightblue}{\begin{minipage}{0.91\textwidth}\textbf{G3.} Web thực thi đúng hai vai trò, 100\% thao tác hiệu chỉnh được kiểm thử có lịch sử đầy đủ (ít nhất 20 thao tác), CSV UTF-8 đủ sáu trường bắt buộc và đúng dữ liệu được phép xuất. Kiểm chứng bằng AT11--AT14.\end{minipage}}\end{center}
+
+\subsubsection{Cơ sở lựa chọn}
+
+Kết quả điểm danh cần có khả năng đối chiếu và xử lý sai lệch mà không làm mất dấu vết dữ liệu ban đầu. Phân quyền, ghi lịch sử thay đổi và xuất báo cáo hỗ trợ việc vận hành minh bạch và kiểm tra số liệu.
+
+\subsubsection{Sơ đồ Use Case}
+
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\draw[boundary] (2,0) rectangle (14.6,8.4);
+\node[font=\small\bfseries] at (8.3,7.9){G3 -- Quản lý và khai thác dữ liệu điểm danh};
+\umlactor{0.2}{5.7}{Employee}
+\umlactor{0.2}{1.8}{Manager}
+\node[ucase] (u5) at (5.4,5.65){U005\\Tra cứu và hiệu chỉnh Web};
+\node[ucase] (u9) at (11.8,5.65){U009\\Lịch sử và quyền truy cập};
+\node[ucase] (u6) at (5.4,1.8){U006\\Xuất báo cáo CSV};
+\draw (0.5,5.65)--(u5.west);
+\draw (0.5,1.8)--(u6.west);
+\draw (0.5,1.6)--(1.25,1.6)--(1.25,7.15)--(11.8,7.15)--(u9.north);
+\draw[include] (u5)--node[above,font=\scriptsize]{\texttt{<<include>>}}(u9);
+\draw[include] (u6)--node[above,sloped,font=\scriptsize]{\texttt{<<include>>}}(u9);
+\draw[-{Triangle[open,length=2.6mm]},semithick] (-0.1,1.8)--(-1.2,1.8)--(-1.2,5.65)--(-0.1,5.65);
+\node[umlnote,text width=4.2cm] at (11.8,1.8){Manager chuyên biệt hóa Employee, kế thừa quyền tra cứu/yêu cầu hiệu chỉnh và có quyền quản lý. U009 được gọi theo nhánh kiểm tra quyền; xem audit là thao tác có sẵn của Manager.};
+\end{tikzpicture}}
+\caption{Use Case G3: quan hệ kế thừa tác nhân và các nhánh kiểm tra quyền bắt buộc.}\label{fig:g3-usecase}
+\end{figure}
+
+
+
+\subsubsection{Đặc tả Use Case}
+
+\paragraph{U005 -- Tra cứu và hiệu chỉnh điểm danh trên website}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U005 -- Tra cứu và hiệu chỉnh điểm danh trên website}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U005 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U005 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Tra cứu và hiệu chỉnh điểm danh trên website \\ \hline
+\textbf{Tóm tắt} & Người dùng truy cập dữ liệu điểm danh theo quyền; nhân viên gửi yêu cầu chỉnh sửa và người quản lý phê duyệt hoặc từ chối. \\ \hline
+\textbf{Tác nhân} & Nhân viên; người quản lý. \\ \hline
+\textbf{Điều kiện tiên quyết} & Người dùng đã đăng nhập và được phân quyền. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Dữ liệu thay đổi có thông tin trước/sau, người sửa và thời điểm.
+\item Lịch sử nhận diện gốc không bị thay đổi.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Nhân viên xem điểm danh của bản thân và gửi yêu cầu điều chỉnh kèm lý do.
+\item Người quản lý xem điểm danh, lịch sử nhận diện và yêu cầu đang chờ.
+\item Người quản lý duyệt, từ chối hoặc chỉnh thời gian đề xuất.
+\item Khi phê duyệt, hệ thống cập nhật điểm danh và lưu lịch sử thay đổi.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Từ chối yêu cầu: dữ liệu điểm danh không đổi.
+\item Người dùng thiếu quyền: hệ thống từ chối truy cập.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U009 -- Quản lý lịch sử và quyền truy cập}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U009 -- Quản lý lịch sử và quyền truy cập}\\
+\hline
+\textbf{Use Case ID} & U009 \\ \hline
+\endfirsthead
+\hline
+\textbf{Use Case ID} & U009 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Quản lý lịch sử và quyền truy cập \\ \hline
+\textbf{Tóm tắt} & Người quản lý kiểm tra lịch sử chỉnh sửa; nhân viên chỉ truy cập thông tin được phép. \\ \hline
+\textbf{Tác nhân} & Người quản lý; nhân viên. \\ \hline
+\textbf{Điều kiện tiên quyết} & Người dùng đã đăng nhập và có quyền thích hợp. \\ \hline
+\textbf{Kết quả} & Lịch sử chỉnh sửa có thể truy xuất theo dữ liệu điểm danh; truy cập ngoài quyền bị từ chối. \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Mỗi yêu cầu U005/U006 phải kiểm tra vai trò và phạm vi dữ liệu tại Server; đây là nhánh được bao hàm của U009.
+\item Employee chỉ xem attendance của mình; Manager có thể chọn lịch sử nhận diện/hiệu chỉnh trong phạm vi quản lý.
+\item Hệ thống chỉ trả dữ liệu được cấp quyền; kiểm tra quyền không đòi hỏi người dùng mở màn hình lịch sử trước.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Không có quyền: từ chối truy cập.
+\item Không có bản ghi: hiển thị kết quả rỗng.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ yêu cầu về thời gian vận hành, hiệu năng, độ tin cậy và bảo mật tại Chương 3. \\ \hline
+\end{longtable}
+
+\paragraph{U006 -- Xuất báo cáo điểm danh}
+
+\begin{longtable}{|L{3.1cm}|L{11.35cm}|}
+\caption{Đặc tả U006 -- Xuất báo cáo điểm danh}\\
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U006 \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Use Case ID} & U006 \\ \hline
+\endhead
+
+\textbf{Tên Use Case} & Xuất báo cáo điểm danh \\ \hline
+\textbf{Tóm tắt} & Người quản lý xuất dữ liệu điểm danh theo khoảng thời gian đã chọn dưới dạng tệp CSV. \\ \hline
+\textbf{Tác nhân} & Người quản lý. \\ \hline
+\textbf{Điều kiện tiên quyết} & Người quản lý đã đăng nhập website; dữ liệu điểm danh khả dụng. \\ \hline
+\textbf{Kết quả} & \textbf{Thành công:}\newline \begin{enumerate}[leftmargin=*,nosep]
+\item Tệp chứa tối thiểu mã nhân viên, tên, ngày, giờ vào, giờ ra và trạng thái.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản chính} & \begin{enumerate}[leftmargin=*,nosep]
+\item Người quản lý chọn khoảng thời gian cần thống kê.
+\item Hệ thống tổng hợp bản ghi điểm danh trong khoảng đã chọn.
+\item Hệ thống tạo tệp CSV và cho phép tải xuống.
+\end{enumerate} \\ \hline
+\textbf{Kịch bản phụ} & \begin{enumerate}[leftmargin=*,nosep]
+\item Khoảng thời gian không hợp lệ: yêu cầu chọn lại.
+\item Không có dữ liệu: xuất bảng trống có tiêu đề cột hoặc thông báo không có dữ liệu.
+\end{enumerate} \\ \hline
+\textbf{Ràng buộc phi chức năng} & Tuân thủ các yêu cầu về hiệu năng, độ tin cậy, bảo mật và lưu trữ dữ liệu trong Chương 3. \\ \hline
+\end{longtable}
+
+\subsubsection{Sơ đồ tuần tự UML cho G3}
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\foreach \x/\name in {0.8/Employee,4.6/Manager,9.2/Backend Web,13.8/Database}{\node[participant,text width=2.8cm] at (\x,0){\name};\draw[lifeline] (\x,-0.45)--(\x,-16.5);}
+\draw[msg] (0.8,-1.2)--node[above,font=\scriptsize]{U005: yêu cầu hiệu chỉnh dữ liệu của mình}(9.2,-1.2);
+\draw[msg] (9.2,-2.3)--node[above,font=\scriptsize]{Lưu Correction Request: Pending}(13.8,-2.3);
+\draw[ret] (9.2,-2.95)--node[above,font=\scriptsize]{Đã ghi nhận yêu cầu: Pending}(0.8,-2.95);
+\draw[msg] (4.6,-3.8)--node[above,font=\scriptsize]{Xem, duyệt / từ chối yêu cầu}(9.2,-3.8);
+\draw[msg] (9.2,-4.3)--(9.85,-4.3)--node[right,font=\scriptsize]{U009: xác thực quyền và dữ liệu}(9.85,-4.8)--(9.2,-4.8);
+\draw[thick] (3,-5.4) rectangle (15.3,-14.5);
+\node[anchor=north west,font=\scriptsize] at (3,-5.4){\textbf{alt} [Manager hợp lệ; phê duyệt hoặc sửa trực tiếp]};
+\draw[msg] (9.2,-6.6)--node[above,font=\scriptsize]{BEGIN; cập nhật dữ liệu và audit}(13.8,-6.6);
+\draw[ret] (13.8,-7.8)--node[above,font=\scriptsize]{Kết quả COMMIT / ROLLBACK}(9.2,-7.8);
+\draw[ret] (9.2,-8.9)--node[above,font=\scriptsize]{Kết quả lưu; chỉ thành công sau COMMIT}(4.6,-8.9);
+\draw[dashed] (3,-9.6)--(15.3,-9.6);
+\node[anchor=north west,font=\scriptsize] at (3,-9.65){[từ chối / thiếu quyền]};
+\node[umlnote,text width=8.3cm] at (9.0,-11.4){Từ chối yêu cầu: attendance không đổi. Thiếu quyền: trả lỗi. Nếu ghi dữ liệu/audit lỗi trong nhánh trên, rollback cả hai và phản hồi lỗi. Detection Record gốc không bị sửa.};
+
+\draw[msg] (0.8,-15.25)--node[above,font=\scriptsize]{Tra cứu trạng thái sau xử lý}(9.2,-15.25);
+\draw[ret] (9.2,-16.2)--node[above,font=\scriptsize]{Trạng thái và dữ liệu được phép xem}(0.8,-16.2);
+\end{tikzpicture}}
+\caption{Tuần tự G3: chỉnh sửa và Audit History được ghi trong cùng giao dịch.}\label{fig:g3-sequence}
+\end{figure}
+
+\Needspace{12\baselineskip}
+\subsubsection{Yêu cầu chức năng}
+
+\begin{longtable}{|L{2.0cm}|L{6.1cm}|L{2.4cm}|L{3.85cm}|}
+\caption{Yêu cầu chức năng}\\
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{ID yêu cầu} & \textbf{Tên yêu cầu cụ thể} & \textbf{Use Case liên quan} & \textbf{Mức độ bắt buộc} \\ \hline
+\endhead
+
+\texttt{F10} & Tra cứu điểm danh theo vai trò và phạm vi dữ liệu được cấp quyền & U005, U009 & Bắt buộc \\ \hline
+\texttt{F11} & Gửi, phê duyệt hoặc từ chối yêu cầu hiệu chỉnh điểm danh & U005 & Bắt buộc \\ \hline
+\texttt{F12} & Lưu lịch sử mọi chỉnh sửa điểm danh & U005, U009 & Bắt buộc \\ \hline
+\texttt{F13} & Xuất báo cáo điểm danh CSV theo khoảng thời gian & U006 & Bắt buộc \\ \hline
+\end{longtable}
+
+
+\section{Yêu cầu phi chức năng}
+
+Các yêu cầu phi chức năng được quy định theo các nhóm chất lượng và điều kiện vận hành của hệ thống. Các ngưỡng là tiêu chí thiết kế và kiểm thử của prototype.
+
+\subsection{Thời gian vận hành và tính liên tục}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Thời gian vận hành và tính liên tục}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N01} & Thiết bị vận hành liên tục ít nhất 8 giờ trong phiên nghiệm thu có nguồn ổn định, không OOM/reset vì thiếu bộ nhớ; ghi log heap/PSRAM/stack. AT05. \\ \hline
+
+\texttt{N02} & Khi mất kết nối Server, Edge vẫn nhận diện bằng mô hình và gallery đã đồng bộ; ghi tạm trong giới hạn queue C06--C07, không đồng nghĩa lưu offline vô hạn. AT02, AT07. \\ \hline
+
+\texttt{N03} & Manager Mode tự đóng không muộn hơn 180 s kể từ thao tác hợp lệ cuối; trở về Attendance Mode. AT04. \\ \hline
+
+\end{longtable}
+
+\subsection{Hiệu năng và thời gian phản hồi}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Hiệu năng và thời gian phản hồi}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N04} & Với đầu vào một mặt hợp lệ, max thời gian từ frame đủ điều kiện tại Edge đến kết quả hiển thị local $\leq3$ s trên bộ đo; bao gồm tiền xử lý, suy luận, so khớp và phản hồi giao diện. AT02. \\ \hline
+
+\texttt{N05} & Khi online ổn định và chưa có backlog, từ tạo Detection Record đến ACK đã commit ở Server $\leq5$ s; khi phục hồi, backlog 20 bản được ACK hết trong $\leq120$ s theo điều kiện Phụ lục B. AT06--AT07. \\ \hline
+
+\texttt{N06} & Hỗ trợ gallery tối đa 50 nhân viên, một mặt mỗi lần; cache và tổng bộ nhớ đáp ứng C04/C18, không suy từ dung lượng Flash danh nghĩa. AT02, AT05. \\ \hline
+
+\end{longtable}
+
+\subsection{Chất lượng nhận diện}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Chất lượng nhận diện}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N07} & $Acc_{ID}\geq90\%$ trên ít nhất 500 lượt Test độc lập của 50 nhân viên tại $0{,}5\pm0{,}1$ m; báo riêng bình thường/ánh sáng yếu và ít nhất 100 lượt Unknown. Khóa mô hình/threshold từ Validation trước Test. AT02. \\ \hline
+
+\texttt{N08} & Không tạo detection dùng cho attendance từ ảnh nhiều mặt hoặc không đạt điều kiện chất lượng; không có mặt thì tiếp tục giám sát. AT01. \\ \hline
+
+\end{longtable}
+
+\subsection{Độ tin cậy và toàn vẹn dữ liệu}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Độ tin cậy và toàn vẹn dữ liệu}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N09} & Detection ID duy nhất qua lần khởi động; gửi lại cùng ID/nội dung không tạo record/ảnh logic/tổng hợp lặp. ID trùng nhưng nội dung khác bị từ chối. AT08. \\ \hline
+
+\texttt{N10} & Bản queue chưa ACK phải được giữ để gửi bù khi mạng phục hồi; chỉ bỏ mục có xác nhận commit. Queue đầy/lỗi dữ liệu không được coi là Synced; không bảo toàn queue qua mất điện. AT07--AT10. \\ \hline
+
+\texttt{N11} & Detection Record gốc không bị ghi đè khi hiệu chỉnh attendance. Dữ liệu gửi bù không thay giá trị hiệu chỉnh đã được Manager duyệt. AT09, AT12. \\ \hline
+
+\texttt{N12} & Ngày công được tính từ Detection Time theo UTC+07:00, không từ giờ nhận; min/max và quy tắc Thứ Hai--Thứ Sáu, 08:30--17:30 nhất quán giữa Backend/Web/CSV. AT09, AT13. \\ \hline
+
+\end{longtable}
+
+\subsection{Bảo mật và kiểm soát truy cập}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Bảo mật và kiểm soát truy cập}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N13} & Xác thực tài khoản và kiểm tra quyền ở Server trên mỗi API: Employee chỉ đọc dữ liệu của mình/gửi đề nghị, Manager có phạm vi quản lý; Employee không trực tiếp sửa attendance. AT11. \\ \hline
+
+\texttt{N14} & Mật khẩu được lưu bằng hàm băm mật khẩu có salt và tham số chi phí thích hợp; không lưu/ghi log mật khẩu thuần hoặc cung cấp hash qua API thông thường. AT11. \\ \hline
+
+\texttt{N15} & Edge--Server và Web dùng HTTPS, xác minh chuỗi chứng chỉ/tên máy chủ; từ chối TLS không hợp lệ, không dùng tùy chọn bỏ xác minh. AT10--AT11. \\ \hline
+
+\texttt{N16} & Add/Edit/Delete cục bộ yêu cầu phiên Manager hợp lệ qua xác thực khuôn mặt; Delete có xác nhận và xác thực lại. Nguồn này không có chức năng liveness/anti-spoofing. AT04. \\ \hline
+
+\end{longtable}
+
+\subsection{Quyền riêng tư và thời hạn lưu trữ}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Quyền riêng tư và thời hạn lưu trữ}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N17} & Chỉ Manager được cấp quyền đọc ảnh detection; kiểm tra tại API/kho ảnh, không chỉ ẩn đường dẫn hoặc nút trên Web. AT11, AT14. \\ \hline
+
+\texttt{N18} & Ảnh detection chỉ được giữ tối đa 30 ngày từ Detection Time; ảnh quá hạn không được phục vụ và được xóa theo deadline. Upload muộn không tự gia hạn thời hạn; detection metadata không bị xóa cùng ảnh. AT14. \\ \hline
+
+\texttt{N19} & Mọi hiệu chỉnh attendance thành công, gồm duyệt yêu cầu và sửa trực tiếp, lưu người thực hiện, thời gian, trước/sau, lý do/nguồn; cập nhật và audit phải cùng giao dịch. AT12. \\ \hline
+
+\end{longtable}
+
+\subsection{Khả năng sử dụng và bảo trì}
+
+\begin{longtable}{|L{1.6cm}|L{12.85cm}|}
+\caption{Khả năng sử dụng và bảo trì}\\
+
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endfirsthead
+\hline\rowcolor{lightblue}\textbf{ID} & \textbf{Yêu cầu và tiêu chí kiểm tra} \\ \hline
+\endhead
+
+
+\texttt{N20} & Local interface hiển thị đúng kết quả mới, Unknown, ảnh không hợp lệ, lỗi queue/lưu và trạng thái vận hành; nhận diện thành công không được đồng nhất với đã commit trên Server. AT01, AT07, AT14. \\ \hline
+
+\texttt{N21} & Website hiển thị trạng thái yêu cầu hiệu chỉnh và phản hồi thành công/lỗi theo kết quả đã commit; từ chối yêu cầu không thay đổi attendance. AT12, AT14. \\ \hline
+
+\texttt{N22} & Log đồng bộ phân biệt lỗi kết nối/TLS, dữ liệu, ID xung đột và Server; đủ để đối chiếu Detection ID nhưng không ghi token, mật khẩu, embedding hoặc ảnh nhạy cảm ra log. AT10, AT14. \\ \hline
+
+\end{longtable}
+
+\section{Yêu cầu kỹ thuật và triển khai}
+
+\subsection{Ràng buộc thiết kế và hiện thực}
+\subsubsection{Ràng buộc thiết kế}
+\begin{itemize}[nosep]
+    \item Prototype sử dụng \textbf{ESP32-CAM} làm phần cứng Edge chính.
+    \item AI/nhận diện phải được tích hợp tại Edge; backend không phải nơi thực hiện nhận diện chính.
+    \item Hệ thống chỉ yêu cầu nhận diện \textbf{một người tại một thời điểm}.
+    \item Khoảng cách mục tiêu giữa người dùng và camera khoảng \textbf{0,5 m}.
+    \item Web/HR chỉ là hệ thống hỗ trợ; trọng tâm đồ án là AIoT.
+\end{itemize}
+
+\subsubsection{Ràng buộc hiện thực và điều kiện chấp nhận}
+\begin{longtable}{|L{1.25cm}|L{12.95cm}|}
+\caption{Các ràng buộc C bổ sung cho chức năng hiện có.}\label{tab:constraints-attendance}\\\hline
+\rowcolor{lightblue}\textbf{Mã} & \textbf{Ràng buộc}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Mã} & \textbf{Ràng buộc}\\\hline
+\endhead
+
+\texttt{C01} & Chốt ESP32-CAM dùng chip ESP32, camera và PSRAM hoạt động; ghi mã board, Flash/PSRAM thực tế. Không dùng kết quả của ESP32-S3 hoặc laptop để chứng minh chỉ tiêu của ESP32-CAM.\\\hline
+\texttt{C02} & Mô hình phát hiện/trích xuất đặc trưng và so khớp thư viện nhân viên chạy tại Edge. Server quản lý dữ liệu chính, kiểm tra bản ghi và nghiệp vụ; laptop chỉ cung cấp giao diện.\\\hline
+\texttt{C03} & Một người tại một thời điểm, khoảng cách kiểm thử $0{,}5\pm0{,}1$ m. Đầu vào nhiều khuôn mặt hoặc không đủ chất lượng không tạo detection dùng cho attendance.\\\hline
+\texttt{C04} & Thư viện mẫu chứa tối đa 50 nhân viên, một template đang có hiệu lực mỗi người; embedding $D\leq512$, tối đa 4 byte/phần tử. Tổng payload mẫu và metadata phải $\leq128$ KiB.\\\hline
+\texttt{C05} & Mô hình, tiền xử lý, chuẩn hóa, loại điểm so khớp, threshold và model version được khóa trước nghiệm thu. Không lấy threshold từ Test; không dùng template của model version không tương thích.\\\hline
+\texttt{C06} & Queue hữu hạn: tối thiểu 20 bản ghi; mỗi metadata $\leq512$ byte và ảnh JPEG $\leq32$ KiB; tổng payload queue $\leq650$ KiB. Chỉ giữ trong PSRAM, không yêu cầu khôi phục queue sau mất điện.\\\hline
+\texttt{C07} & Queue đầy hoặc ảnh không vừa ngân sách: giữ các mục chưa ACK, báo lỗi lưu tại local/log; nhận diện có thể tiếp tục nhưng không hiển thị rằng bản ghi mới đã được lưu. Không âm thầm ghi đè dữ liệu cũ.\\\hline
+\texttt{C08} & Tạo Detection ID một lần khi tạo sự kiện; mọi retry dùng lại cùng ID. ACK chỉ có nghĩa thành công sau khi dữ liệu/ảnh cần thiết đã được ghi nhận và giao dịch DB đã commit.\\\hline
+\texttt{C09} & Server đặt khóa duy nhất trên Detection ID; cùng ID/cùng nội dung trả kết quả cũ, không tổng hợp lại. Cùng ID nhưng nội dung khác bị từ chối như xung đột, không ghi đè lịch sử.\\\hline
+\texttt{C10} & Server là bản chính Employee/Face Data. Snapshot cache có version và kiểm tra toàn vẹn; thay thế nguyên bản, giữ bản cũ nếu nhận thiếu hoặc model version không khớp; không dùng cache đang cập nhật dở.\\\hline
+\texttt{C11} & Add/Edit/Delete yêu cầu Manager hợp lệ và Server khả dụng. Khi Server đã commit nhưng cache chưa áp dụng, giao diện báo chưa hoàn tất đồng bộ, không giả định giao dịch nguyên tử giữa DB và thiết bị.\\\hline
+\texttt{C12} & Attendance Mode tạm dừng trong Manager Mode. Đăng ký/xác thực quản trị không tạo detection điểm danh. Hết 180 s không thao tác hoặc thoát chủ động thì trở lại Attendance Mode.\\\hline
+\texttt{C13} & Mỗi lần hiện diện liên tục của cùng khuôn mặt chỉ tạo một sự kiện; lặp frame, retry HTTP và hiện diện mới là ba tình huống khác nhau. Quy tắc tái ghi nhận và phép kiểm ở Mục~\ref{sec:event-rule}.\\\hline
+\texttt{C14} & Tính ngày công theo Detection Time với múi giờ UTC+07:00, không theo thời điểm Server nhận. Dữ liệu gửi bù đến sai thứ tự vẫn cho cùng kết quả tổng hợp.\\\hline
+\texttt{C15} & Detection gốc giữ nguyên khi hiệu chỉnh. Attendance có phần tính tự động và giá trị hiệu chỉnh được duyệt; bản gửi bù không được ghi đè giá trị Manager đã sửa. Chỉnh sửa và audit phải commit/rollback cùng nhau.\\\hline
+\texttt{C16} & Xóa Employee không được xóa lịch sử attendance/detection/audit còn tham chiếu; dùng ngừng hoạt động hoặc cơ chế giữ tham chiếu lịch sử tương đương. Template đang hoạt động phải được loại khỏi snapshot mới.\\\hline
+\texttt{C17} & Mạng Edge--Server và Web dùng HTTPS xác minh chứng chỉ; không tắt kiểm tra TLS. Không công khai Local Control Interface ra Internet; phiên Manager gắn đúng thiết bị và có thời hạn.\\\hline
+\texttt{C18} & Mọi con số bộ nhớ là ngân sách thiết kế. Cấu hình chỉ được chấp nhận khi benchmark cùng lúc camera, 50 template, queue đầy, HTTPS và UI vẫn đáp ứng N04--N07, không OOM/reset vì thiếu bộ nhớ.\\\hline
+\end{longtable}
+
+\subsubsection{Cách so khớp khi database chính ở Server}
+Gọi $f_W(I)$ là vector đặc trưng của ảnh khuôn mặt hợp lệ $I$, dùng trọng số $W$ đã nạp vào Flash. Với $\mathcal{G}=\{(id_i,e_i)\}_{i=1}^{n}$ là thư viện mẫu cục bộ, $n\leq50$, Edge tính điểm phù hợp với loại mô hình. Nếu dùng embedding chuẩn hóa và cosine similarity:
+\[
+e=\frac{f_W(I)}{\|f_W(I)\|_2},\qquad
+s_i=e^Te_i,\qquad i^*=\arg\max_i s_i.
+\]
+Kết quả là $id_{i^*}$ nếu điểm tốt nhất đạt threshold đã hiệu chuẩn; ngược lại là Unknown. Nếu mô hình dùng khoảng cách thay similarity, phải đảo chiều điều kiện ngưỡng theo đúng hợp đồng mô hình. Không áp dụng công thức cosine cho đầu ra không được thiết kế cho phép đo này.
+
+Vì Edge có $W$ và $\mathcal{G}$, không cần tải ảnh lịch sử hay truy vấn database Server ở từng lượt nhận diện. Một ảnh đăng ký theo ASSUMP.7 được Edge chuyển thành template; Server giữ template chính và tham chiếu dữ liệu đăng ký theo thiết kế. Dữ liệu huấn luyện, ảnh kiểm thử và kho JPEG 30 ngày không nằm trong thư viện mẫu nhận diện của ESP32-CAM.
+
+\subsubsection{Ngân sách Flash và PSRAM}\label{sec:memory-budget}
+Với 50 template, $D=512$ và kiểu float32 (4 byte), riêng vector cần:
+\[
+M_{vector}=50\times512\times4=102400\ \mathrm{byte}=100\ \mathrm{KiB}.
+\]
+Nếu metadata mỗi người không quá 128 byte thì thêm 6,25 KiB; tổng khoảng 106,25 KiB, nằm trong ngân sách payload 128 KiB. Ví dụ này chỉ là phép tính theo giới hạn đã chọn; kích thước $D$, kiểu số và dung lượng thực phải lấy từ mô hình triển khai. Không thay 50 template bằng 50 ảnh gốc rồi dùng cùng phép tính.
+
+Phương án phân vùng mục tiêu cho Flash 4 MiB, không OTA: vùng boot/bảng phân vùng/cấu hình phía dưới \texttt{0x10000}; app bắt đầu \texttt{0x10000}, dài \texttt{0x370000} (3.520 KiB); vùng \texttt{face\_cache} bắt đầu \texttt{0x380000}, dài \texttt{0x80000} (512 KiB). App bao gồm firmware và trọng số, phải vừa phân vùng app thực tế. Cache dành dung lượng cho bản đang dùng, bản đang cập nhật và overhead; không coi 128 KiB payload là toàn bộ chi phí NVS. Bảng phân vùng/giới hạn được công cụ build kiểm tra \cite{partitions,nvs}.
+
+\begin{longtable}{|L{4.0cm}|L{2.5cm}|L{7.65cm}|}
+\caption{Ngân sách payload PSRAM trong cấu hình kiểm thử 4 MiB.}\label{tab:ram-budget}\\\hline
+\rowcolor{lightblue}\textbf{Hạng mục} & \textbf{Ngân sách} & \textbf{Cách tính và lưu ý}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Hạng mục} & \textbf{Ngân sách} & \textbf{Cách tính và lưu ý}\\\hline
+\endhead
+
+Workspace AI & $\leq2.048$ KiB & Tổng workspace detector/recognizer và tensor, không chỉ input; dùng lại bộ đệm nếu hai bước không chạy đồng thời.\\\hline
+Gallery đang dùng và staging & $\leq256$ KiB & Hai payload $\leq128$ KiB để không thay cache giữa một lần so khớp.\\\hline
+Frame RGB888 QVGA & 225 KiB & $320\times240\times3=230400$ byte; nếu driver dùng định dạng khác, phải tính lại.\\\hline
+Frame JPEG hiện hành & $\leq32$ KiB & Tách quyền sở hữu với ảnh đã đưa vào queue; không giữ con trỏ tới frame đã trả driver.\\\hline
+Queue 20 ảnh + metadata & $\leq650$ KiB & $20\times(32768+512)=665600$ byte; không bao gồm overhead allocator ngoài các payload đã tính.\\\hline
+Driver, giao tiếp, vùng tạm và dự trữ & Phần còn lại được đo & Các payload trên tối đa 3.211 KiB; PSRAM danh nghĩa còn 885 KiB. Phải trừ mọi overhead và vùng không khả dụng thực tế.\\\hline
+\end{longtable}
+SRAM nội danh nghĩa của ESP32 là 520 KiB, nhưng không phải toàn bộ là heap dữ liệu. DMA, FreeRTOS, stack và một phần Wi-Fi/TLS dùng bộ nhớ với thuộc tính riêng; PSRAM không thay thế tự do cho mọi vùng nội \cite{memory,psram}. Hồ sơ benchmark phải ghi heap nội thấp nhất, khối trống liên tục lớn nhất, PSRAM dùng cực đại và stack high-water mark; duy trì dự trữ heap nội tối thiểu 32 KiB trong phép thử thiết kế. Dung lượng cấp phát lớn nhất phải vừa khối khả dụng của đúng loại bộ nhớ.
+
+ESP-WHO là tài liệu tham khảo triển khai nhận diện; nhánh hiện hành và board hỗ trợ có thể khác ESP32 cổ điển. Phải chọn nhánh/commit/toolchain có hỗ trợ đúng ESP32, ghi phiên bản và đo lại \cite{espwho}. Không lấy việc ví dụ chạy được trên ESP32-S3 làm kết quả benchmark ESP32-CAM. Nếu mô hình không vừa Flash/workspace hoặc không đạt 3 s thì cấu hình đó không đạt, dù có thể xử lý ảnh qua Server.
+
+\subsubsection{Quy tắc sự kiện, thời gian và dữ liệu đến muộn}\label{sec:event-rule}
+Một kết quả Recognized hoặc Unknown hợp lệ có thể tạo một Detection Record; Unknown vẫn được lưu lịch sử nhưng không tạo attendance. Không có mặt, nhiều mặt hoặc ảnh không đạt chất lượng không tạo detection hợp lệ. Một trạng thái hiện diện liên tục của cùng danh tính chỉ tạo một bản ghi; sau khi không có khuôn mặt liên tục ít nhất 2 s thì một lần xuất hiện sau được tính là hiện diện mới. Sự thay đổi danh tính hợp lệ cũng được xử lý như sự kiện mới. Quy tắc này chốt hành vi chống lặp đã có trong U001, không bổ sung chức năng tracking/đếm người.
+
+Detection ID được cấp một lần, đủ duy nhất qua các lần khởi động (ví dụ kết hợp device ID, boot nonce và sequence); không chỉ dùng bộ đếm RAM bắt đầu lại từ 0. Đồng bộ thời gian hệ thống khi có mạng; khi mất mạng, giữ mốc thời gian đã đồng bộ và đồng hồ đơn điệu. Độ trễ đo bằng đồng hồ đơn điệu. Nếu chưa có mốc lịch hợp lệ sau khởi động, giao diện phải báo chưa sẵn sàng ghi giờ điểm danh; không tạo ngày/giờ giả hoặc lấy giờ nhận tại Server để thay âm thầm.
+
+Ngày công dựa trên Detection Time tại UTC+07:00; check-in là min, check-out ước tính là max của detection Recognized hợp lệ trong ngày. Nếu chỉ có một detection thì hai mốc bằng nhau và phải được hiểu là chỉ có một lần quan sát, không phải bằng chứng nhân viên rời công ty. Đi muộn khi check-in sau 08:30, về sớm ước tính khi mốc cuối trước 17:30; cả hai trạng thái có thể cùng tồn tại. Chỉ kết luận vắng mặt sau khi ngày làm việc đã kết thúc và chưa có detection/correction hợp lệ; cuối tuần không tự tính vắng mặt.
+
+Attendance đã có hiệu chỉnh được duyệt giữ nguyên các giá trị hiệu chỉnh khi detection gửi bù đến; phần tổng hợp tự động vẫn tính lại được từ detection gốc để đối chiếu. Xóa/ngừng hoạt động nhân viên không làm mất lịch sử đã có; đánh giá tính hợp lệ theo thời điểm sự kiện và trạng thái dữ liệu có phiên bản.
+
+\subsection{Giả định và phụ thuộc}
+\begin{longtable}{|L{2.4cm}|L{13.2cm}|}
+\caption{Giả định và phụ thuộc}\\
+\hline
+\rowcolor{lightblue}\textbf{ID} & \textbf{Giả định} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{ID} & \textbf{Giả định} \\\hline
+\endhead
+
+ASSUMP.1 & Công ty có từ 10 đến 50 Employee, trong đó có thể có nhiều Manager. \\\hline
+ASSUMP.2 & Mỗi Employee có Employee ID duy nhất. \\\hline
+ASSUMP.3 & Lịch làm việc chuẩn là Thứ Hai--Thứ Sáu, 08:30--17:30; holiday logic thuộc ứng dụng web/nghiệp vụ và không phải trọng tâm AIoT. \\\hline
+ASSUMP.4 & Người dùng đứng khoảng 0,5 m trước camera và mỗi lần chỉ có một người cần nhận diện. \\\hline
+ASSUMP.5 & Server có thể mất kết nối tạm thời nhưng sẽ phục hồi để Edge đồng bộ dữ liệu. \\\hline
+ASSUMP.6 & Server là source of truth cho Employee và Face Data; Edge giữ bản sao cục bộ. \\\hline
+ASSUMP.7 & Một ảnh khuôn mặt hợp lệ là đủ cho quy trình đăng ký prototype. \\\hline
+\end{longtable}
+
+
+
+\subsection{Yêu cầu dữ liệu tối thiểu}
+\begin{longtable}{|L{3.8cm}|L{10.7cm}|}
+\caption{Yêu cầu dữ liệu tối thiểu}\\
+\hline
+\rowcolor{lightblue}\textbf{Entity} & \textbf{Thuộc tính tối thiểu} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Entity} & \textbf{Thuộc tính tối thiểu} \\\hline
+\endhead
+
+Employee & Employee ID, Name, Role, Face Data reference, Account reference. \\\hline
+Detection Record & Detection ID, Employee ID/Unknown, Detection Time, Recognition Result, Confidence/Similarity, Image reference, Sync status. \\\hline
+Attendance Record & Employee ID, Date, Check-in, Check-out, Status 1, Status 2 (nếu có). \\\hline
+Correction Request & Request ID, Employee ID, Date, Requested Check-in, Requested Check-out, Reason, Status, Manager decision. \\\hline
+Audit History & Audit ID, Attendance reference, Old Value, New Value, Edit Time, Manager ID, Source/Reason. \\\hline
+Web Account & Username, Password Hash, Role, Employee reference. \\\hline
+\end{longtable}
+
+\subsubsection{Mô hình lớp dữ liệu UML phía Server}
+\begin{figure}[H]\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,font=\diagramfont]
+\tikzset{entity/.style={draw,align=left,text width=4.1cm,minimum height=1.8cm,inner sep=6pt}}
+\node[entity] (emp) at (7.7,15.2){\textbf{Employee}\\\rule{4.0cm}{0.3pt}\\employeeId, name, role\\active, version};
+\node[entity] (face) at (2.3,11.6){\textbf{FaceTemplate}\\\rule{4.0cm}{0.3pt}\\employeeId, embedding\\modelVersion, templateVersion};
+\node[entity] (account) at (13.1,11.6){\textbf{WebAccount}\\\rule{4.0cm}{0.3pt}\\employeeId, username\\passwordHash, role};
+\node[entity] (attendance) at (7.7,7.7){\textbf{AttendanceRecord}\\\rule{4.0cm}{0.3pt}\\employeeId, workDate\\calculatedTimes, effectiveTimes};
+\node[entity] (det) at (2.3,3.9){\textbf{DetectionRecord}\\\rule{4.0cm}{0.3pt}\\detectionId, employeeId?\\detectedAt, result, imageRef};
+\node[entity] (corr) at (13.1,3.9){\textbf{CorrectionRequest}\\\rule{4.0cm}{0.3pt}\\employeeId, date, proposal\\reason, decision, status};
+\node[entity] (audit) at (7.7,0.0){\textbf{AuditHistory}\\\rule{4.0cm}{0.3pt}\\attendanceId, managerId\\before, after, time, reason};
+\draw (emp.west)--node[above,sloped,font=\scriptsize]{1}(face.north) node[pos=0.85,above,font=\scriptsize]{0..1 hiện hành};
+\draw (emp.east)--node[above,sloped,font=\scriptsize]{1}(account.north) node[pos=0.85,above,font=\scriptsize]{1};
+\draw (emp.south)--node[left,font=\scriptsize]{1}node[right,pos=0.85,font=\scriptsize]{0..*}(attendance.north);
+\draw (emp.west)--(-0.7,15.2)--node[left,font=\scriptsize]{0..1}( -0.7,3.9)--node[above,font=\scriptsize]{0..*}(det.west);
+\draw (emp.east)--(16.1,15.2)--node[right,font=\scriptsize]{1}(16.1,3.9)--node[above,font=\scriptsize]{0..*}(corr.east);
+\draw (attendance.south)--node[left,font=\scriptsize]{1}node[right,pos=0.85,font=\scriptsize]{0..*}(audit.north);
+\node[umlnote,text width=4.1cm] at (2.3,0.0){Detection của Unknown có employeeId rỗng. Ảnh ở kho Server; database chỉ giữ tham chiếu và thời hạn. Các đường liên kết giữ lịch sử khi Employee ngừng hoạt động.};
+\end{tikzpicture}}
+\caption{Các lớp dữ liệu đã có trong phạm vi; FaceTemplate cụ thể hóa Face Data.}\label{fig:data-classes}
+\end{figure}
+
+Database phải có unique key cho Detection ID, unique (Employee ID, Work Date) cho attendance, unique Employee ID/username và các ràng buộc liên kết phù hợp. Unknown có Employee ID rỗng, không dùng một ID nhân viên giả. Ảnh được tham chiếu bằng khóa lưu trữ; sau khi hết hạn ảnh, detection metadata còn tồn tại để đối chiếu theo chính sách dữ liệu của prototype.
+
+Lưu detection, tổng hợp và phản hồi ACK phải nhất quán; cập nhật attendance do Manager và Audit History phải trong cùng giao dịch. Kho ảnh ngoài DB cần bước ghi/xác nhận ảnh trước ACK, xử lý retry bằng Detection ID; không khẳng định giao dịch DB tự làm nguyên tử cả hệ tệp/object storage.
+
+\subsection{Định dạng dữ liệu và giao tiếp}
+\begin{itemize}
+    \item Edge--Server API payload: định dạng có cấu trúc, ưu tiên JSON hoặc binary/multipart khi gửi ảnh; lựa chọn cuối cùng thuộc technical design.
+    \item CSV Report: UTF-8; tối thiểu các cột Employee ID, Name, Date, Check-in, Check-out, Status.
+    \item Date/time: phải sử dụng một định dạng nhất quán giữa Edge, Server và Web; timezone của deployment phải được cấu hình nhất quán.
+    \item Captured Image: định dạng ảnh tương thích với ESP32-CAM và backend storage; định dạng cụ thể thuộc technical design.
+\end{itemize}
+
+\subsection{Yêu cầu phần cứng}
+\begin{longtable}{|L{4cm}|L{10.5cm}|}
+\caption{Yêu cầu phần cứng}\\
+\hline
+\rowcolor{lightblue}\textbf{Thành phần} & \textbf{Yêu cầu} \\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Thành phần} & \textbf{Yêu cầu} \\\hline
+\endhead
+
+ESP32-CAM & Edge device chính của prototype; kết nối camera, thực hiện luồng AI/recognition theo thiết kế và giao tiếp Server. \\\hline
+Camera & Thu được ảnh khuôn mặt phù hợp tại khoảng cách mục tiêu khoảng 0,5 m trong điều kiện indoor normal/low-light được test. \\\hline
+Laptop & Chạy Local Control Interface để hiển thị recognition result và cho Manager thực hiện Add/Edit/Delete; laptop không thay thế yêu cầu AI chạy tại Edge. \\\hline
+Server & Cung cấp API, database/storage, attendance logic và web application. \\\hline
+Network & Cho phép ESP32-CAM giao tiếp Server; hệ thống vẫn phải nhận diện khi kết nối bị gián đoạn tạm thời. \\\hline
+\end{longtable}
+
+\subsection{Yêu cầu giao diện ngoài}
+\subsubsection{Edge--Server Interface}
+Hỗ trợ upload Detection Record/ảnh, retry có idempotency bằng Detection ID, fetch Employee/Face Data định kỳ và nhận cập nhật tức thời sau Add/Edit/Delete.
+
+\subsubsection{Local Control Interface}
+Hiển thị live/recognition feedback và cung cấp Manager Mode cho Add/Edit/Delete Employee. Không yêu cầu dashboard quản lý đầy đủ tại local interface.
+
+\subsubsection{Web Interface}
+Cung cấp Employee Portal và Manager/Admin Portal. Web xử lý nghiệp vụ hỗ trợ; không thực hiện Face Recognition chính.
+
+\section{Kết luận và định hướng hoàn thiện}
+Bản đặc tả này xác định phạm vi phiên bản prototype cho công ty 10--50 nhân viên, chốt ESP32-CAM làm Edge hardware và phân tách rõ trách nhiệm giữa Edge AI và Backend. Các yêu cầu được tổ chức theo ba mục tiêu, chín Use Case, yêu cầu chức năng F01--F13 và yêu cầu phi chức năng N01--N22.
+
+Các bước triển khai tiếp theo là lựa chọn và đo kiểm mô hình đúng nền ESP32, hiện thực hợp đồng dữ liệu/đồng bộ đã chốt, sau đó nghiệm thu theo Phụ lục B. Cấu hình phần cứng được giữ là ESP32-CAM; nếu không đạt tài nguyên, độ chính xác hoặc thời gian thì phải ghi nhận yêu cầu chưa đạt và quản lý thay đổi, không chuyển phép nhận diện sang laptop/Server rồi tính là đạt G1.
+
+\subsection{Giới hạn của phiên bản và hướng mở rộng}
+\begin{itemize}
+    \item Anti-spoofing/liveness detection chưa thuộc phạm vi phiên bản này.
+    \item Multi-face recognition chưa được hỗ trợ.
+    \item Multi-device/multi-camera orchestration chưa được hỗ trợ.
+    \item Holiday/calendar rules chi tiết thuộc lớp Web/business và chưa được đặc tả sâu.
+    \item Backup/disaster recovery và power-loss persistence cho local queue chưa thuộc phạm vi prototype.
+    \item Giá trị recognition threshold cụ thể phải được xác định sau benchmark model.
+\end{itemize}
+
+
+\section{So sánh với phiên bản đặc tả trước}
+\subsection{Căn cứ đối chiếu}
+Bản đối chiếu là \textbf{v1.1 trong mã nguồn main (3).tex} do nhóm cung cấp: 3 mục tiêu, 9 Use Case U001--U009, 13 yêu cầu chức năng F01--F13 và 22 yêu cầu phi chức năng N01--N22. Bản v1.2 giữ nguyên số lượng, mã và ý nghĩa nghiệp vụ của các nhóm này; bổ sung C01--C18, thước đo và AT để làm rõ cách hiện thực/kiểm thử.
+
+Không dùng các con số 15 Use Case, 74 FREQ hoặc 21 NFREQ được nhắc trong phần lịch sử cũ làm số liệu của v1.1. Bảng này chỉ so sánh hai bản mã nguồn có thể đối chiếu trực tiếp; thay đổi số mục không được dùng làm thước đo phần trăm thay đổi phạm vi sản phẩm.
+\begin{table}[H]\centering
+\caption{Số lượng các thành phần chức năng giữ nguyên.}
+\begin{tabularx}{\textwidth}{|Y|c|c|}
+\hline\rowcolor{lightblue}\textbf{Hạng mục} & \textbf{v1.1} & \textbf{v1.2 Approved}\\\hline
+Mục tiêu G1--G3 & 3 & 3\\\hline
+Use Case U001--U009 & 9 & 9\\\hline
+Yêu cầu chức năng F01--F13 & 13 & 13\\\hline
+Yêu cầu phi chức năng N01--N22 & 22 & 22\\\hline
+\end{tabularx}
+\end{table}
+\subsection{Nội dung thay đổi có kiểm soát}
+\begin{longtable}{|L{2.8cm}|L{5.1cm}|L{6.25cm}|}
+\caption{Bảng so sánh thay đổi v1.1--v1.2.}\\\hline
+\rowcolor{lightblue}\textbf{Hạng mục} & \textbf{v1.1} & \textbf{v1.2 Approved}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Hạng mục} & \textbf{v1.1} & \textbf{v1.2 Approved}\\\hline
+\endhead
+
+Phạm vi & Điểm danh, Employee CRUD local, Manager Mode, queue offline, Web hai vai trò, hiệu chỉnh/audit, CSV. & Giữ nguyên; không thêm notification, liveness, nhiều camera, HR/lương hay lưu queue bền qua mất điện.\\\hline
+Kiến trúc AIoT & Phân vai Edge/Server mức cao; vị trí dữ liệu và dung lượng chưa được lượng hóa. & Sơ đồ triển khai; AI/so khớp tại Edge, database và kho ảnh tại Server; laptop là giao diện.\\\hline
+Dữ liệu so khớp & Face Data nói chung, Server là bản chính, Edge có cache. & Template/embedding có model version; cache tối đa 50 người/128 KiB; giải thích phép so khớp không cần truy vấn Server mỗi lần.\\\hline
+Mục tiêu và chỉ tiêu đo lường & Có 90\%, 3 s, 5 s, audit 100\%, sáu trường CSV; thiếu điều kiện đo. & Bổ sung cỡ mẫu, định nghĩa độ trễ, tập Test độc lập và liên kết AT.\\\hline
+Use Case UML & Các hình chữ nhật nối tuần tự; Edge/Server được liệt kê như actor. & Use Case ellipse, ranh giới rõ; actor người dùng bên ngoài; include/extend có nghĩa/điều kiện; tổng thể và chi tiết ba G.\\\hline
+Hành vi thời gian & Chưa tách sơ đồ chức năng với trình tự thực thi. & Ba sơ đồ tuần tự UML; G1 không chờ mạng; ACK sau commit; sửa attendance và audit cùng giao dịch.\\\hline
+Bộ nhớ/queue & Chưa có giới hạn số ảnh, payload hoặc kế hoạch phân vùng. & Flash/PSRAM có ngân sách; queue 20 bản/650 KiB; điều kiện đầy và không bền qua mất điện được nói rõ.\\\hline
+Dữ liệu nhất quán & Nêu idempotency và lưu lịch sử nhưng còn thiếu trường hợp đến muộn/xung đột ID. & Khóa Detection ID; không ghi đè ID khác nội dung; ngày công theo giờ phát sinh; giữ hiệu chỉnh khi gửi bù.\\\hline
+Phê duyệt/phiên bản & Bìa 10/10, lịch sử 11/10; dùng lại thông tin ký bản trước. & Phát hành v1.2 ngày 17/10/2026, trạng thái Approved; không gán chữ ký cũ cho bản mới.\\\hline
+Trình bày/nghiệm thu & Bảng dài chưa có caption/header lặp thống nhất; chỉ tiêu rải rác. & Caption và tiêu đề lặp, tên gọi chuẩn hóa, tài liệu tham khảo kiểu IEEE; 14 AT và ma trận truy vết.\\\hline
+\end{longtable}
+
+\appendix
+\section{Ma trận truy vết yêu cầu cốt lõi}
+\begin{longtable}{|L{2.3cm}|L{4cm}|L{8.15cm}|}
+\caption{Ma trận truy vết yêu cầu cốt lõi}\\
+\hline
+\rowcolor{lightblue}\textbf{Mục tiêu} & \textbf{Use Case} & \textbf{Yêu cầu chức năng} \\ \hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{Mục tiêu} & \textbf{Use Case} & \textbf{Yêu cầu chức năng} \\ \hline
+\endhead
+
+G1 & U001, U002, U007 & F01--F05 \\ \hline
+G2 & U003, U004, U008 & F06--F09 \\ \hline
+G3 & U005, U006, U009 & F10--F13 \\ \hline
+\end{longtable}
+\section{Kế hoạch nghiệm thu và truy vết kiểm thử}
+\subsection{Cấu hình và cách tính thống nhất}
+Mỗi biên bản phải ghi phiên bản firmware/toolchain, chip/board, kích thước Flash/PSRAM đo được, hash mô hình, threshold, cấu hình tiền xử lý, gallery version, số nhân viên và dung lượng queue. Giữ dữ liệu đo gốc; kết luận Đạt/Không đạt theo yêu cầu, không tự điều chỉnh ngưỡng sau khi thấy Test.
+
+\textbf{Nhận diện:} một ảnh đăng ký mỗi người theo ASSUMP.7; Validation riêng để chọn threshold. Test ít nhất 500 lượt hợp lệ của 50 nhân viên (10 lượt/người), chụp ở phiên khác ảnh đăng ký/Validation; có ít nhất 250 lượt ánh sáng bình thường 300--700 lux và 250 lượt ánh sáng yếu 100--200 lux, khoảng cách $0{,}5\pm0{,}1$ m. Ảnh sát nhau trong cùng đoạn video không được chia lẫn giữa chọn ngưỡng và Test. Kiểm tra riêng ít nhất 100 lượt Unknown của ít nhất 10 người chưa đăng ký; báo tỷ lệ chấp nhận nhầm và từ chối nhầm, không gộp Unknown để làm tăng giả tạo độ chính xác đúng danh tính.
+\[
+\begin{aligned}
+Acc_{ID}&=\frac{N_{\text{đúng Employee ID}}}{N_{\text{lượt nhân viên đã đăng ký}}}\geq90\%,\\[6pt]
+FAR_{Unknown}&=\frac{N_{\text{Unknown bị nhận thành Employee}}}{N_{\text{lượt Unknown}}}.
+\end{aligned}
+\]
+Đối với N04, đo từ lúc Edge đã có một frame thỏa điều kiện đầu vào đến khi kết quả mới xuất hiện trên local interface; bao gồm tiền xử lý, suy luận, so khớp và truyền/hiển thị phản hồi. Đo ít nhất 100 lượt, báo median/P95/max; tiêu chí 3 s dùng max trong bộ đo hợp lệ. Không dùng thời gian chạy trên laptop để thay thời gian trên Edge.
+
+\textbf{Đồng bộ:} ảnh JPEG tối đa 32 KiB; một Edge, Server hoạt động bình thường, uplink đo được $\geq1$ Mbit/s, RTT $\leq150$ ms và Wi-Fi RSSI $\geq-65$ dBm. Đồng bộ online đo trên đồng hồ đơn điệu của Edge: từ tạo bản ghi đến nhận ACK ứng với dữ liệu đã commit, max $\leq5$ s trên ít nhất 100 bản ghi không có backlog ban đầu. Thử riêng queue đủ 20 bản chờ và yêu cầu hoàn tất trong 120 s từ khi kênh phục hồi ổn định; không dùng ngưỡng 5 s cho thời gian mất mạng. Chạy nhận diện song song để kiểm tra HTTP không chặn G1.
+
+\subsection{Các ca kiểm thử nghiệm thu}
+\begin{longtable}{|L{1.15cm}|L{3.35cm}|L{9.7cm}|}
+\caption{Kiểm thử AT cho ba mục tiêu, không bổ sung chức năng sản phẩm.}\label{tab:at}\\\hline
+\rowcolor{lightblue}\textbf{AT} & \textbf{Phạm vi} & \textbf{Tiêu chí và minh chứng}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{AT} & \textbf{Phạm vi} & \textbf{Tiêu chí và minh chứng}\\\hline
+\endhead
+
+\texttt{AT01} & U001; F01--F02; N08, N20 & Kiểm tra không mặt, nhiều mặt, ảnh mờ và đầu vào hợp lệ; không ghi attendance từ đầu vào sai. Cùng người hiện diện 30 s chỉ có một detection; rời vùng đủ 2 s rồi trở lại có sự kiện mới. Unknown có lịch sử nhưng không có attendance.\\\hline
+\texttt{AT02} & U001; N04, N06--N07 & Gallery 50 người; Test và điều kiện ánh sáng như trên; $Acc_{ID}\geq90\%$; báo riêng Unknown và từng nhóm ánh sáng. Max phản hồi local $\leq3$ s; lưu kết quả, thời gian và hash mô hình.\\\hline
+\texttt{AT03} & U002; F04--F05 & Add/Edit/Delete online; ID/face trùng bị từ chối; Edit đăng ký lại thất bại không mất bản cũ. Snapshot mới tương thích mới được thay thế; mạng đứt giữa commit Server và cập nhật cache phải báo chưa hoàn tất và phục hồi được. Lịch sử Employee đã xóa vẫn truy vết được.\\\hline
+\texttt{AT04} & U007; F03; N03, N16 & Kiểm tra Manager hợp lệ, thất bại xác thực và Employee được nhận diện đúng nhưng không có role Manager. Chỉ phiên hợp lệ có quyền CRUD; Delete xác thực lại. Không có detection điểm danh trong Manager Mode; hết 180 s không thao tác trở lại Attendance Mode.\\\hline
+\texttt{AT05} & C01--C07, C18; N01, N06 & Build vừa app partition; gallery payload $\leq128$ KiB; AI workspace $\leq2.048$ KiB; queue đủ 20 ảnh/bản ghi trong $\leq650$ KiB. Ghi heap/PSRAM/stack với gallery 50, queue đầy và HTTPS; dự trữ heap nội $\geq32$ KiB. Chạy 8 h không OOM/reset do thiếu bộ nhớ.\\\hline
+\texttt{AT06} & U003/U008; F06--F07; N05 & Ít nhất 100 bản ghi online trong điều kiện mạng chuẩn: mỗi ACK sau commit trong $\leq5$ s, gồm ảnh đúng Detection ID; UI không báo Synced trước ACK.\\\hline
+\texttt{AT07} & U003; F06; N02, N10 & Ngắt mạng, tạo 20 detection có ảnh; Edge tiếp tục nhận diện. Nối lại, đủ 20 ID xuất hiện đúng một lần trên Server và queue rỗng trong 120 s. Thử mục thứ 21: không ghi đè mục cũ và có lỗi rõ; không cam kết bảo toàn queue khi cắt điện.\\\hline
+\texttt{AT08} & U008; F07; N09 & Gửi lại cùng ID/nội dung 100 lần và mô phỏng mất ACK: một Detection Record, một ảnh logic, không tổng hợp lặp. Cùng ID khác nội dung bị từ chối; schema sai không được trả ACK thành công.\\\hline
+\texttt{AT09} & U004; F08--F09; N12 & Tập bản ghi đến sai thứ tự, qua nửa đêm, đúng 08:30/17:30, đi muộn + về sớm, một detection, ngày không có detection và cuối tuần. Kết quả dựa ngày phát sinh UTC+07:00, không dựa giờ nhận; giờ ra hiển thị là ước tính.\\\hline
+\texttt{AT10} & U003/U008; N10, N22 & Thử timeout, mất DNS, TLS sai, lỗi 4xx/5xx và nối lại. Queue chỉ bỏ mục đã ACK; lỗi terminal không thành Synced; có log phân biệt nguyên nhân, không lộ bí mật. Tác vụ mạng không chặn phản hồi G1.\\\hline
+\texttt{AT11} & U005/U009; F10; N13--N15, N17 & Employee không đọc/sửa dữ liệu người khác, không tải ảnh Manager; API kiểm tra quyền, không chỉ ẩn nút Web. Manager có phạm vi quản lý; mật khẩu là hash; HTTPS xác minh chứng chỉ và từ chối kết nối giả. Đổi mật khẩu theo chức năng đã có được kiểm tra cùng phiên đăng nhập.\\\hline
+\texttt{AT12} & U005/U009; F11--F12; N11, N19, N21 & Ít nhất 20 thao tác gồm duyệt, từ chối, sửa trực tiếp và lỗi giao dịch. Mọi sửa thành công có người sửa, thời điểm, trước/sau, lý do; từ chối không đổi attendance. Mô phỏng lỗi ghi audit: rollback sửa; detection gốc bất biến. Gửi bù không ghi đè hiệu chỉnh được duyệt.\\\hline
+\texttt{AT13} & U006; F13 & CSV UTF-8 chứa Employee ID, Name, Date, Check-in, Check-out, Status; đúng bộ lọc ngày/phạm vi quyền; trạng thái đồng thời không bị mất; ngày không hợp lệ bị từ chối, kết quả rỗng xử lý rõ.\\\hline
+\texttt{AT14} & N17--N18, N20--N22 & Dữ liệu ảnh đến hạn bị chặn truy cập và xóa theo giới hạn 30 ngày; metadata lịch sử vẫn đối chiếu được. Trạng thái Unknown/lỗi ghi/lỗi đồng bộ/yêu cầu hiệu chỉnh hiển thị đúng; không lộ template, hash mật khẩu hoặc token trong phản hồi/log.\\\hline
+\end{longtable}
+
+\subsection{Ma trận mục tiêu--yêu cầu--kiểm thử}
+\begin{longtable}{|L{0.8cm}|L{2.7cm}|L{3.1cm}|L{3.8cm}|L{3.5cm}|}
+\caption{Truy vết nghiệm thu của các mã giữ nguyên từ v1.1.}\\\hline
+\rowcolor{lightblue}\textbf{G} & \textbf{Use Case} & \textbf{Chức năng} & \textbf{Phi chức năng chính} & \textbf{Kiểm thử}\\\hline
+\endfirsthead
+\hline
+\rowcolor{lightblue}\textbf{G} & \textbf{Use Case} & \textbf{Chức năng} & \textbf{Phi chức năng chính} & \textbf{Kiểm thử}\\\hline
+\endhead
+
+G1 & U001, U002, U007 & F01--F05 & N01--N04, N06--N08, N16, N20 & AT01--AT05; AT10\\\hline
+G2 & U003, U004, U008 & F06--F09 & N02, N05, N09--N12, N15, N22 & AT06--AT10; AT12\\\hline
+G3 & U005, U006, U009 & F10--F13 & N11, N13--N15, N17--N19, N21 & AT11--AT14\\\hline
+\end{longtable}
+Các ràng buộc C01--C18 áp dụng xuyên suốt; chúng giới hạn cách hiện thực những chức năng đã nêu, không tạo mục tiêu hoặc Use Case mới. Hoàn thành dự án khi tất cả yêu cầu bắt buộc có minh chứng đạt hoặc có phiên bản yêu cầu mới đã được phê duyệt theo quy trình quản lý thay đổi.
+
+\clearpage
+\addcontentsline{toc}{section}{Tài liệu tham khảo}
+\begin{thebibliography}{9}
+\bibitem{eip} EIP-SCC, \textit{Requirements Specification for Urban Platforms}, ver. 2.2, Jan. 2016. Tệp mẫu được cung cấp: \texttt{EIP\_RequirementsSpecificationGLA\_ V2-5.pdf}. Tham khảo bố cục SRS, không kế thừa chức năng Urban Platform.
+
+\bibitem{ieee29148} ISO/IEC/IEEE, \textit{ISO/IEC/IEEE 29148:2018 -- Systems and Software Engineering -- Life Cycle Processes -- Requirements Engineering}, 2018. [Online]. Available: \url{https://www.iso.org/standard/72089.html}. Accessed: Oct. 17, 2026.
+\bibitem{uml} Object Management Group, \textit{Unified Modeling Language, Version 2.5.1}, 2017. [Online]. Available: \url{https://www.omg.org/spec/UML/2.5.1}. Accessed: Oct. 17, 2026.
+\bibitem{partitions} Espressif Systems, \textit{ESP-IDF Programming Guide -- ESP32: Partition Tables}. [Online]. Available: \url{https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/partition-tables.html}. Accessed: Oct. 17, 2026.
+\bibitem{nvs} Espressif Systems, \textit{ESP-IDF v4.4.2 -- ESP32: Non-Volatile Storage Library}. [Online]. Available: \url{https://docs.espressif.com/projects/esp-idf/en/v4.4.2/esp32/api-reference/storage/nvs_flash.html}. Accessed: Oct. 17, 2026.
+\bibitem{memory} Espressif Systems, \textit{ESP-IDF Programming Guide -- ESP32: Memory Types}. [Online]. Available: \url{https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/memory-types.html}. Accessed: Oct. 17, 2026.
+\bibitem{psram} Espressif Systems, \textit{ESP-IDF Programming Guide -- ESP32: Support for External RAM}. [Online]. Available: \url{https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/external-ram.html}. Accessed: Oct. 17, 2026.
+\bibitem{espwho} Espressif Systems, \textit{ESP-WHO -- Face Detection and Recognition Framework}, source repository and support notes. [Online]. Available: \url{https://github.com/espressif/esp-who}. Accessed: Oct. 17, 2026.\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,1 @@
+{% if messages %}<div class="messages" aria-live="polite">{% for message in messages %}<div class="notice {{ message.tags }}">{% include 'frontend/components/icon.html' with name='circle-check' %}<span>{{ message }}</span></div>{% endfor %}</div>{% endif %}

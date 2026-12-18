@@ -1,0 +1,54 @@
+{
+  "model_version": "custom_2ca629e4a86f6b70f7b752a2",
+  "espdl_sha256": "2ca629e4a86f6b70f7b752a28adc3bae90c36d68ef40bcdc6ffe6425ac6bb1fa",
+  "checkpoint_sha256": null,
+  "dimensions": 512,
+  "target": "esp32s3",
+  "quantization": "w8a8",
+  "input_shape_nchw": [
+    1,
+    3,
+    112,
+    112
+  ],
+  "input": "five-point aligned BGR, (pixel - 127.5) / 127.5",
+  "matching": "L2-normalized output, cosine, device threshold and margin pending",
+  "training_images": 370,
+  "training_identities": 12,
+  "calibration_images": 128,
+  "settings": {
+    "architecture": "large",
+    "epochs": 20,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "arcface_scale": 32.0,
+    "arcface_margin": 0.35,
+    "calibration_images": 128,
+    "seed": 42
+  },
+  "parameters": 4134384,
+  "selected_epoch": 15,
+  "espdl_bytes": 4194544,
+  "evaluation": {
+    "runtime": "ESP-PPQ CPU INT8 simulation",
+    "gallery_size": 12,
+    "threshold": 0.9747564196586609,
+    "margin": 0.04,
+    "validation": {
+      "known": 27,
+      "unknown": 17,
+      "known_correct": 17,
+      "unknown_accepted": 1,
+      "known_accuracy": 0.6296296296296297,
+      "unknown_false_accept_rate": 0.058823529411764705
+    },
+    "test": {
+      "known": 30,
+      "unknown": 8,
+      "known_correct": 16,
+      "unknown_accepted": 1,
+      "known_accuracy": 0.5333333333333333,
+      "unknown_false_accept_rate": 0.125
+    }
+  }
+}

@@ -1,0 +1,11 @@
+.venv/
+.tools/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.DS_Store
+.test-artifacts/
+/var/
+/esp32s3-firmware/gallery_snapshot.bin

@@ -1,0 +1,2 @@
+# Compatibility dependency entry point for computer-side tools.
+-r ../host/requirements.txt

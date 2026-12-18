@@ -1,0 +1,33 @@
+{% extends 'frontend/base.html' %}
+{% block layout %}
+<main id="main" class="login-layout">
+  <section class="login-story">
+    <a class="brand" href="{% url 'home' %}">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>Điểm danh</span>
+    </a>
+    <div class="login-illustration" aria-hidden="true">
+      {% include 'frontend/components/icon.html' with name='scan' %}
+      {% include 'frontend/components/icon.html' with name='circle-check' %}
+    </div>
+  </section>
+  <section class="login-form-side" aria-labelledby="login-title">
+    <button class="icon-button login-theme" type="button" data-theme-toggle aria-label="Đổi giao diện sáng tối">
+      {% include 'frontend/components/icon.html' with name='sun' %}
+    </button>
+    <div class="login-form-wrap">
+      <h1 id="login-title">Đăng nhập</h1>
+      {% block login_demo %}{% endblock %}
+      <form method="post" class="stack-form login-form" data-submit-form>
+        {% csrf_token %}
+        {% include 'frontend/components/fields.html' %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="button primary" type="submit" data-loading-label="Đang đăng nhập…">
+          {% block login_submit %}Đăng nhập{% endblock %}
+          {% include 'frontend/components/icon.html' with name='arrow-right' %}
+        </button>
+      </form>
+    </div>
+  </section>
+</main>
+{% endblock %}
