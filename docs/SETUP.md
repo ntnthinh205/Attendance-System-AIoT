@@ -79,6 +79,7 @@ Chỉnh tệp riêng `esp32s3-firmware/edge_config.json` theo mẫu sau.
   "server_url": "https://YOUR_STABLE_LAN_IP:8766",
   "server_ca_path": "../var/tls/ca.crt",
   "allow_http_development": false,
+  "device_name": "Cửa chính",
   "api_token": "YOUR_SHARED_DEVICE_API_TOKEN",
   "threshold": 0.5,
   "match_margin": 0.05
@@ -94,6 +95,9 @@ API lắng nghe, còn thiết bị kết nối qua IP LAN cụ thể. Có thể 
 Trong `.env`, đặt `EDGE_DEVICE_ID` bằng địa chỉ MAC Wi-Fi của ESP32-S3,
 viết thường và bỏ dấu hai chấm. API dùng mã này khi nhận ảnh điểm danh
 và khi xử lý các thao tác Quản lý tại chỗ.
+`device_name` là tên hiển thị tùy chọn trong `edge_config.json`, mặc định là
+`ESP32-S3`. Trang `/admin` lấy mã từ bo đang điều khiển. Tên mới có hiệu lực
+sau khi biên dịch và nạp firmware.
 
 Giữ token đang dùng nếu kết nối lại thiết bị đã nạp firmware. Với cấu hình
 mới, tạo token ngẫu nhiên và dùng cùng một giá trị khi chạy API và biên dịch
@@ -145,20 +149,18 @@ Nếu cần tạo tài khoản mới, dùng lệnh sau. Lệnh sẽ hỏi mật 
 ./run-local.sh manage bootstrap_manager --employee-id CHOSEN_EMPLOYEE_ID --username boss --create-user
 ```
 
-Nếu chưa có khuôn mặt Quản lý nào dùng được, có thể tạo một tài khoản local
-admin tạm thời bằng lệnh triển khai tại máy chủ:
+Để đăng nhập quản trị bằng mật khẩu, tạo tài khoản riêng tại máy chủ:
 
 ```bash
-./run-local.sh manage bootstrap_local_admin --generate-password
+./run-local.sh manage bootstrap_local_admin
 ```
 
-Lệnh tạo tài khoản `admin` không có quyền Django staff và Employee
-`initial-manager` chưa đăng ký khuôn mặt; mật khẩu ngẫu nhiên chỉ hiện một
-lần. Mở trang điều khiển tại chỗ với `?debug=1` và đăng nhập bằng mật khẩu
-đó, chọn **Đăng ký khuôn
-mặt** cho `initial-manager`, rồi chụp khuôn mặt của chính người dùng. Employee
-này chưa được đưa vào gallery hoặc báo cáo điểm danh cho tới khi đăng ký thành
-công. Lệnh không sửa hoặc nhận diện lại các mẫu/nhân viên đã có.
+Lệnh hỏi mật khẩu và tạo tài khoản quản trị `admin` độc lập với hồ sơ nhân
+viên. Dùng `--generate-password` nếu muốn tạo mật khẩu ngẫu nhiên. Nếu tên
+`admin` đang thuộc một nhân viên đã đăng ký khuôn mặt, dùng
+`--username edge-admin` để cấp tài khoản riêng. Migration 0010 chuyển tài khoản
+`admin` của hồ sơ tạm `initial-manager` chưa từng có mẫu mặt sang quyền quản trị
+độc lập, giữ nguyên mật khẩu và bảo toàn hồ sơ lịch sử.
 
 Thay mã mẫu bằng mã nhân viên đã nhập ở bước trên. `boss` là tên đăng nhập
 ví dụ do bạn chọn. Nếu thấy `Employee matching query does not exist`, kiểm
@@ -336,35 +338,41 @@ Chạy theo [quy trình khởi động trong README](../README.md).
 6. Kiểm tra giờ vào và giờ ra ước tính theo ngày chụp. Lượt không xác định
    và bản ghi cũ chưa có giờ chụp chỉ xuất hiện trong lịch sử nhận diện.
 
-Để quản lý nhân viên, mở IP nội bộ của ESP32-S3 hoặc chạy
-`./run-local.sh viewer --port /dev/ttyACM0` để dùng [trang USB](http://127.0.0.1:8765/).
-Trang USB giữ nguyên địa chỉ khi chuyển chế độ và chỉ chuyển tiếp lệnh điều khiển
-đến bo; việc xác thực khuôn mặt vẫn chạy trên ESP32-S3.
-Chọn **Mở chế độ quản lý**. Canh hai mắt theo vạch ngang như trên màn hình
-điểm danh, rồi bấm **Xác thực khuôn mặt**. Trên màn hình rộng, camera nằm bên
-trái và các nút xác thực nằm bên phải. Đăng nhập bằng tài khoản/mật khẩu chỉ hiện khi URL
-của trang thiết bị có `debug=1`, ví dụ `/?debug=1` hoặc `/?from=camera&debug=1`.
-Tùy chọn này cần tài khoản Quản lý đã liên kết và trình duyệt tin cậy CA HTTPS
-của API. Khi thêm nhân viên hoặc đăng ký khuôn mặt lần đầu, chọn **Bắt đầu quét
-khuôn mặt** để chụp mẫu. Khi sửa tên hoặc vai trò của nhân viên đã đăng ký,
-chọn **Lưu nhân viên** để lưu thông tin và giữ mẫu khuôn mặt cũ theo amendment A4.
-Ngừng hoạt động cần xác nhận và xác thực lại bằng cùng tài khoản Quản lý hoặc
-khuôn mặt của đúng Quản lý đang đăng nhập, cho đúng nhân viên và phiên
-bản đang xem. Nếu máy chủ đã lưu nhưng thiết bị chưa áp dụng thư viện,
-dùng nút **Đồng bộ lại thiết bị**.
+Khi trình xem USB chạy trên máy tính, mở `http://127.0.0.1:8765/admin` để
+quản lý nhân viên. Trang `http://127.0.0.1:8765/` hiển thị điểm danh. Cần kết
+nối USB và Wi-Fi để trình xem tìm bo và chuyển tiếp thao tác. Trình duyệt
+gửi mật khẩu quản trị thẳng tới địa chỉ HTTPS trong `edge_config.json`.
+Cũng có thể quản lý trực tiếp tại `http://<IP-ESP32>/admin` trên mạng nội bộ.
+Chọn ESP32 trong **Thiết bị**, rồi nhập tài khoản và mật khẩu quản trị. Trình
+duyệt cần tin cậy CA của API HTTPS. Khi thêm nhân viên, chọn **Bắt đầu quét
+khuôn mặt** sau khi căn mặt theo khung hướng dẫn trên hình camera trực tiếp.
+Hình camera trong form **Thêm nhân viên** tự ẩn khi thiết bị nhận mẫu khuôn mặt.
+Khi sửa hồ sơ đã có mẫu, chọn **Lưu nhân viên** để giữ mẫu hiện tại.
+Ngừng hoạt động cần phiên quản trị đang mở và xác nhận đúng nhân viên cùng
+phiên bản đang xem. Danh sách chỉ hiển thị hồ sơ nhân viên.
+Trang hiển thị tên và mã của bo nhận thay đổi khi thêm hoặc sửa. Khi ngừng
+hoạt động, chọn nhân viên trong danh sách và kiểm tra cả mã nhân viên lẫn mã
+thiết bị trong hộp xác nhận.
 
-Điểm danh tạm dừng trong lúc xác thực, đăng ký khuôn mặt và sử dụng chế độ
-Quản lý. Mở lại trình xem USB vẫn giữ phiên Quản lý đang chạy trên ESP32-S3.
-Nếu màn hình báo **Đã tạm dừng điểm danh**, chọn **Mở điều khiển tại chỗ**
-rồi bấm **Thoát về điểm danh** để thiết bị ghi nhận lại lượt điểm danh
-và trở về màn hình camera nếu bạn mở trang Quản lý từ trình xem USB.
-Nếu firmware cũ báo **Chế độ quản lý đang mở trên trình duyệt khác**,
-nhập trực tiếp địa chỉ IP của bo vào thanh địa chỉ trong đúng trình duyệt
-đã mở phiên Quản lý. Nếu không còn phiên trình duyệt đó, chờ phiên trên bo
-hết hạn rồi mở lại trang.
-Khi mở thẳng IP của ESP32-S3, nút thoát đưa bạn về màn hình camera điểm danh
-trên trang thiết bị. Sau 10 phút không thao tác, thiết bị tự tiếp tục điểm danh.
-Việc trang tự làm mới không kéo dài phiên.
+Trang gốc của thiết bị và trình xem USB dùng để xem điểm danh. Điểm danh
+tạm dừng khi xác thực, đăng ký khuôn mặt và trong phiên quản trị. Bấm
+**Đăng xuất** trên trang `/admin` để tiếp tục, hoặc đợi phiên hết hạn
+sau 10 phút không thao tác với mô hình mặc định.
+
+Sau khi dữ liệu nhân viên thay đổi, firmware kiểm tra phiên bản thay đổi
+mỗi 3 giây khi mạng phản hồi bình thường. Nếu máy chủ đã lưu nhưng thiết bị
+chưa áp dụng thư viện, dùng **Đồng bộ lại thiết bị**. Lượt nhận diện từ dữ liệu
+cũ của nhân viên ngừng hoạt động chỉ vào lịch sử. Khi lưu bị lỗi hoặc quá
+thời gian, thiết bị giữ sự kiện để gửi lại. Nhật ký tiếp nhận riêng của API
+nằm tại `PRIVATE_MEDIA_ROOT/edge-receipts.jsonl` (mặc định là
+`var/private-media/edge-receipts.jsonl`). Giới hạn quyền đọc cho người vận hành
+được phép và xoay vòng tệp theo chính sách lưu trữ của hệ thống.
+
+Khi bảo trì cơ sở dữ liệu trực tiếp, cập nhật `attendance_employee.is_active`
+thành `FALSE` để gỡ nhân viên khỏi thư viện điểm danh và giữ hồ sơ lịch sử.
+Trigger phát thay đổi sau khi giao dịch commit. Lệnh `DELETE` hợp lệ cũng
+phát thay đổi. PostgreSQL bảo vệ các hồ sơ còn được tham chiếu.
+
 [Giao thức Quản lý tại chỗ](LOCAL_MANAGER_PROTOCOL.md)
 
 <a id="thu-che-do-quan-ly"></a>
@@ -379,20 +387,19 @@ Dừng trình xem hiện tại, rồi mở bằng cổng USB của bo.
 ```
 
 [Camera điểm danh](http://127.0.0.1:8765/) hiển thị **Điểm danh thành công**
-và tên người điểm danh trong khoảng 3 giây, đồng thời tạm dừng nhận diện.
+và tên người điểm danh, kèm đếm ngược trong khoảng 3 giây trước khi quét lại.
 Khi dùng `--test-manager`, truyền `--demo-name "Tên của bạn"` để đặt tên
 hiển thị. Xác nhận và tạm dừng ở chế độ này chỉ áp dụng cho trình xem.
 Khi chạy bình thường, ESP32-S3 tạm dừng quét điểm danh sau khi lưu lượt và
 tiếp tục hiển thị video. Trạng thái đồng bộ hiển thị riêng.
-Chọn **Mở điều khiển tại chỗ** → **Mở chế độ quản lý** rồi
+Mở `http://127.0.0.1:8765/manager-preview`, chọn thiết bị mẫu, rồi
 đưa một khuôn mặt vào khung để mở giao diện Quản lý trong trình duyệt.
 Thay đổi nhân viên trong phiên này chỉ tồn tại trong thẻ và sẽ đặt lại khi
 tải trang. Trong lúc đó, bo vẫn tiếp tục nhận diện và điểm danh bằng thư viện
-hiện có. Bấm **Thoát về điểm danh** để trở lại camera.
+hiện có. Bấm **Đăng xuất** để kết thúc phiên thử. Trang điểm danh ở `/`.
 
-Để thay đổi hồ sơ nhân viên thật, mở IP nội bộ của ESP32-S3 và xác thực
-Quản lý theo quy trình thông thường. Bạn cũng có thể chạy lại trình xem
-bỏ tùy chọn `--test-manager` để nút **Mở điều khiển tại chỗ** mở trang của bo.
+Để thay đổi hồ sơ nhân viên thật, chạy trình xem USB ở chế độ thường rồi mở
+`http://127.0.0.1:8765/admin` và xác thực.
 
 <a id="ban-xem-thu"></a>
 
@@ -434,8 +441,8 @@ việc với PostgreSQL đã chứa dữ liệu, giữ volume hiện có.
 |---|---|
 | API thoát ngay khi chạy | PostgreSQL đã khởi động, `DATABASE_URL` đúng và migration đã chạy |
 | Trình xem mở nhưng không có hình | Cổng USB, quyền truy cập, dây cáp và ứng dụng khác đang dùng cổng |
-| Trình xem thiếu nút **Mở điều khiển tại chỗ** | Wi-Fi của ESP32-S3 đã kết nối và máy mở trang truy cập được IP nội bộ của bo |
-| Màn hình Quản lý vẫn cũ hoặc thoát không về camera | Kiểm tra phiên bản firmware và trình xem đang chạy. Mở lại từ **Mở điều khiển tại chỗ** |
+| Trang `/admin` chưa kết nối được thiết bị | Kiểm tra Wi-Fi của ESP32-S3 và kết nối từ máy chạy trình xem đến bo |
+| Màn hình Quản lý vẫn cũ hoặc thoát không về camera | Kiểm tra phiên bản firmware và trình xem đang chạy. Mở lại trang `/admin` |
 | Có hình nhưng không gửi được sự kiện | IP và token đã nhúng, Wi-Fi, đồng hồ và số bản ghi đang chờ |
 | Website không có điểm danh | API và web dùng chung cơ sở dữ liệu, bộ lọc ngày chụp, kết quả nhận diện và xác nhận lưu |
 | Không tải được thư viện khuôn mặt | Nhân viên và mẫu trong PostgreSQL, tệp V3 đã xuất và cấu hình so khớp |

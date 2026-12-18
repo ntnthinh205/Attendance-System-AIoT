@@ -1,11 +1,9 @@
-window.managerUsbStreamUrl = '/stream';
-
 const managerDemoRequest = (() => {
   const employees = new Map([
     ['NV-001', {employee_id:'NV-001', name:'Nguyễn Minh An', role:'employee', version:1}]
   ]);
   let mode = 'attendance', deadline = 0, captureAfter = 0;
-  let faceReady = false, deleteTarget = null, deleteReady = false;
+  let faceReady = false;
 
   function enter(next, seconds = 180) {
     mode = next;
@@ -14,8 +12,6 @@ const managerDemoRequest = (() => {
   }
 
   function attendance() {
-    deleteTarget = null;
-    deleteReady = false;
     enter('attendance');
   }
 
@@ -31,7 +27,8 @@ const managerDemoRequest = (() => {
   }
 
   function status(extra = {}) {
-    return Response.json({mode, face_ready:faceReady, delete_ready:deleteReady,
+    return Response.json({mode, device_id:'demo-edge', device_name:'Thiết bị mẫu',
+      face_ready:faceReady,
       idle_seconds_left:Math.max(0, Math.ceil((deadline - Date.now()) / 1000)), ...extra});
   }
 
@@ -40,7 +37,10 @@ const managerDemoRequest = (() => {
       attendance();
       if (path === '/status') return status({message:'Phiên đã hết hạn.'});
     }
-    const verifying = mode === 'authenticating' || mode === 'reauthenticating';
+    const verifying = mode === 'authenticating';
+    if (path === '/preview' && ['manager', 'enrolling'].includes(mode)) {
+      return fetch('/manager-demo-frame', options);
+    }
     if (path === '/status') {
       if (verifying || (mode === 'enrolling' && !faceReady)) {
         const requestedDeadline = deadline;
@@ -52,7 +52,6 @@ const managerDemoRequest = (() => {
         }
         if (present && sequence > captureAfter) {
           if (verifying) {
-            deleteReady = mode === 'reauthenticating';
             enter('manager');
             return status({employees:[...employees.values()]});
           }
@@ -61,8 +60,8 @@ const managerDemoRequest = (() => {
       }
       return status();
     }
-    if (path !== '/manager') return Response.json({}, {status:404});
-    const {action, employee_id, version, confirmed, kind, expected_version, name, role} = JSON.parse(options.body);
+    if (path !== '/admin') return Response.json({}, {status:404});
+    const {action, employee_id, confirmed, kind, expected_version, name, role} = JSON.parse(options.body);
     if (action === 'exit') {
       attendance();
       return status();
@@ -71,22 +70,20 @@ const managerDemoRequest = (() => {
       await captureFor('authenticating', 120);
       return status();
     }
-    if (action === 'list' && mode === 'manager' && !deleteReady) {
+    if (action === 'list' && mode === 'manager') {
       enter('manager');
       return status({employees:[...employees.values()]});
     }
-    if (action === 'cancel' && ['enrolling', 'manager', 'reauthenticating'].includes(mode)) {
-      deleteReady = false;
-      deleteTarget = null;
+    if (action === 'cancel' && ['enrolling', 'manager'].includes(mode)) {
       enter('manager');
       return status();
     }
-    if (action === 'enroll' && mode === 'manager' && !deleteReady) {
+    if (action === 'enroll' && mode === 'manager') {
       await captureFor('enrolling', 180);
       return status();
     }
     const employee = employees.get(employee_id);
-    const editingProfile = kind === 'update' && mode === 'manager' && !deleteReady;
+    const editingProfile = kind === 'update' && mode === 'manager';
     const enrolling = kind === 'create' && mode === 'enrolling' && faceReady;
     if (action === 'change' && (editingProfile || enrolling)) {
       const updating = editingProfile && employee?.version === expected_version;
@@ -98,15 +95,8 @@ const managerDemoRequest = (() => {
       }
       return status({message:'Mã nhân viên đã tồn tại hoặc dữ liệu đã thay đổi.'});
     }
-    if (action === 'delete_begin' && mode === 'manager' && !deleteReady && confirmed && employee?.version === version) {
-      deleteTarget = employee_id;
-      await captureFor('reauthenticating', 120);
-      return status();
-    }
-    if (action === 'remove' && mode === 'manager' && deleteReady) {
-      employees.delete(deleteTarget);
-      deleteTarget = null;
-      deleteReady = false;
+    if (action === 'remove' && mode === 'manager' && confirmed && employee?.version === expected_version) {
+      employees.delete(employee_id);
       enter('manager');
       return status({change_committed:true, message:'Đã ngừng hoạt động trong phiên này.'});
     }

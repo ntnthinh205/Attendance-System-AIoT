@@ -120,7 +120,7 @@ class HybridTests(unittest.TestCase):
                 connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
         self.addCleanup(drop_schema)
         events = make_conninfo(database_url, options=f'-c search_path={schema},public')
-        app = create_app(self.db_path, events, 'test-token')
+        app = create_app(self.db_path, events, 'test-token', media_root=self.root / 'private')
         with TestClient(app) as client:
             headers={'Authorization':'Bearer test-token'}
             self.assertEqual(client.get('/health').json()['framework'],'FastAPI')

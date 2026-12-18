@@ -7,6 +7,12 @@ from host.gallery.snapshot import canonical_snapshot
 from host.gallery.model import LEGACY_MODEL
 
 
+def roster_generation(database_url):
+    with psycopg.connect(database_url, connect_timeout=5) as connection:
+        connection.execute("SET LOCAL statement_timeout = '1s'")
+        return str(connection.execute('SELECT generation FROM attendance_roster_generation').fetchone()[0])
+
+
 def publish_gallery(database_url, threshold=.5, margin=.05, *, model=LEGACY_MODEL):
     with psycopg.connect(database_url, connect_timeout=5, row_factory=dict_row) as connection:
         connection.execute("SET LOCAL statement_timeout = '5s'")

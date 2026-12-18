@@ -7,12 +7,13 @@ from django.utils import timezone
 
 from .selectors import LOCAL_TZ
 from .models import Employee
+from .permissions import account_identities
 
 
 class EmployeeAuthenticationForm(AuthenticationForm):
     def confirm_login_allowed(self, user):
         super().confirm_login_allowed(user)
-        if not Employee.objects.filter(user=user, is_active=True).exists():
+        if not account_identities(user).exists():
             raise forms.ValidationError('Tài khoản chưa liên kết với nhân viên đang hoạt động.', code='inactive')
 
 

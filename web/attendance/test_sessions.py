@@ -11,7 +11,7 @@ from django.utils import timezone
 from PIL import Image
 
 from host.media import detection_digest, store_image
-from attendance.models import Attendance, Employee, EmployeeActivity, Event
+from attendance.models import Attendance, Employee, EmployeeActivity, Event, LocalAdmin
 from .selectors import LOCAL_TZ, canonical_attendance, employee_day_sessions
 
 
@@ -34,11 +34,14 @@ class AttendanceDetailSessionsTests(TestCase):
         Image.new('RGB', (160, 120), (30, 110, 80)).save(buf, 'JPEG')
         self.jpeg = buf.getvalue()
         self.jpeg_hash = hashlib.sha256(self.jpeg).hexdigest()
-        self.client.force_login(self.manager.user)
+        self.client.force_login(self.manager.manager_account.user)
 
     def _make_employee(self, employee_id, role='employee'):
         user = get_user_model().objects.create_user(employee_id)
-        employee = Employee.objects.create(employee_id=employee_id, name=employee_id.title(), role=role, user=user)
+        employee = Employee.objects.create(employee_id=employee_id, name=employee_id.title(), role=role,
+                                           user=user if role == 'employee' else None)
+        if role == 'manager':
+            LocalAdmin.objects.create(user=user, legacy_employee=employee)
         EmployeeActivity.objects.create(
             employee=employee,
             valid_from=datetime.combine(self.day - timedelta(days=30), time.min, LOCAL_TZ),
@@ -72,6 +75,9 @@ class AttendanceDetailSessionsTests(TestCase):
         self._make_event('w-1', self.worker, time(8, 30, 0))
         self._make_event('w-2', self.worker, time(12, 0, 0))
         self._make_event('w-3', self.worker, time(13, 15, 0))
+        omitted = self._make_event('w-excluded', self.worker, time(10, 30, 0))
+        omitted.attendance_exclusion = 'inactive_employee'
+        omitted.save(update_fields=['attendance_exclusion'])
         self._make_event('u-1', None, time(10, 0, 0), result='unknown')
         self._make_event('o-1', self.other, time(9, 0, 0))
 

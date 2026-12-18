@@ -21,7 +21,7 @@ from host.gallery.snapshot import gallery
 from host.gallery.model import LEGACY_MODEL, valid_model_id
 from host.paths import PRIVATE_MEDIA_ROOT
 from .detections import store_detection
-from .gallery import publish_gallery
+from .gallery import publish_gallery, roster_generation
 from . import manager
 from .schemas import (AttendanceEvent, DetectionMetadata, EventAck, EmployeeChange,
                       ManagerAuthentication, ManagerChallenge, ManagerPasswordAuthentication,
@@ -62,7 +62,7 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
         if request.url.path == '/api/edge/detections':
             code = {400: 'invalid_payload', 401: 'invalid_device_credentials', 403: 'device_mismatch',
                     409: 'id_conflict', 413: 'payload_too_large', 415: 'unsupported_media_type',
-                    422: 'invalid_payload', 503: 'storage_unavailable'}.get(status, 'request_failed')
+                    422: 'invalid_payload', 503: 'storage_unavailable', 504: 'storage_timeout'}.get(status, 'request_failed')
             body = {'error': {'code': code, 'message': message}}
         else:
             body = {'error': message}
@@ -123,6 +123,10 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.post('/v2/manager/challenge', dependencies=secure, tags=['Local Manager'])
     def manager_challenge(data: ManagerChallenge, request: Request):
         origin = 'http://' + request.client.host if request.client else ''
+        if data.viewer_port is not None:
+            origin = 'http://127.0.0.1'
+            if data.viewer_port != 80:
+                origin += f':{data.viewer_port}'
         return manager.challenge(data, database_url, device_id, origin, model=model)
 
     @app.post('/v2/manager/authenticate', dependencies=secure, tags=['Local Manager'])
@@ -132,7 +136,7 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.options('/v2/manager/password-authenticate', tags=['Local Manager'])
     def manager_password_preflight(request: Request, device_id: str):
         origin = request.headers.get('origin', '')
-        if model != LEGACY_MODEL or not manager.password_origin_allowed(database_url, device_id, origin):
+        if not manager.password_origin_allowed(database_url, device_id, origin):
             return Response(status_code=403)
         return Response(status_code=204, headers={
             'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST',
@@ -142,20 +146,18 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
     @app.post('/v2/manager/password-authenticate', tags=['Local Manager'])
     def manager_password_authenticate(data: ManagerPasswordAuthentication, request: Request):
         origin = request.headers.get('origin', '')
-        allowed = model == LEGACY_MODEL and manager.password_origin_allowed(database_url, data.device_id, origin)
+        allowed = manager.password_origin_allowed(database_url, data.device_id, origin)
         if not allowed:
             return JSONResponse({'error': 'Local Manager challenge origin is invalid'}, status_code=403)
         headers = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': 'no-store'}
         try:
-            return JSONResponse(manager.authenticate_password(data, database_url, device_id, origin), headers=headers)
+            return JSONResponse(manager.authenticate_password(data, database_url, device_id, origin, model=model), headers=headers)
         except HTTPException as exc:
             return JSONResponse({'error': exc.detail}, status_code=exc.status_code, headers=headers)
 
     @app.post('/v2/manager/password-redeem', dependencies=secure, tags=['Local Manager'])
     def manager_password_redeem(data: ManagerPasswordRedeem):
-        if model != LEGACY_MODEL:
-            raise HTTPException(403, 'Authenticate with a face from the configured model')
-        return manager.redeem_password_grant(data, database_url, device_id)
+        return manager.redeem_password_grant(data, database_url, device_id, model=model)
 
     @app.post('/v2/manager/employees', dependencies=secure, tags=['Local Manager'])
     def manager_employees(data: ManagerRequest):
@@ -186,6 +188,13 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
         except psycopg.Error as exc:
             raise HTTPException(503, 'Canonical gallery storage unavailable') from exc
 
+    @app.get('/v2/gallery/generation', dependencies=secure, tags=['Recognition'])
+    def gallery_generation():
+        try:
+            return Response(roster_generation(database_url), media_type='text/plain')
+        except psycopg.Error as exc:
+            raise HTTPException(503, 'Canonical gallery storage unavailable') from exc
+
     @app.get('/v1/gallery', dependencies=secure, tags=['Recognition'],
              response_class=Response, responses={200:{'content':{'application/octet-stream':{}}}})
     def get_gallery():
@@ -203,7 +212,8 @@ def create_app(database_path, database_url, token, threshold=.5, margin=.05, *,
 
     @app.post('/v1/events', dependencies=secure, response_model=EventAck, tags=['Attendance'])
     async def attendance(data: AttendanceEvent, request: Request):
-        return await run_in_threadpool(store_event, await request.json(), database_path, database_url)
+        return await run_in_threadpool(store_event, await request.json(), database_path, database_url,
+                                       media_root, data.model_dump(mode="json", include=set(AttendanceEvent.model_fields)))
 
     @app.post('/api/edge/detections', dependencies=secure, tags=['Attendance'])
     async def detection(request: Request):

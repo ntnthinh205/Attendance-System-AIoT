@@ -7,6 +7,7 @@
 #include <iterator>
 namespace hybrid_core {
 constexpr size_t MAX_RECORDS = 50;
+constexpr int64_t ATTENDANCE_SCAN_PAUSE_US = 3000000;
 #pragma pack(push, 1)
 struct Header { char magic[8]; char revision[64]; float threshold; float margin; uint32_t count; };
 struct Record { char id[64]; char name[320]; uint32_t version, template_version; uint8_t role, reserved[3]; float vector[512]; };
@@ -28,7 +29,7 @@ class AttendanceScanPause {
     int64_t resume_at=0;
 public:
     void saved(const Result &result, int64_t now) {
-        if (result.status=="matched") resume_at=now+3000000;
+        if (result.status=="matched") resume_at=now+ATTENDANCE_SCAN_PAUSE_US;
     }
     bool blocks(int64_t captured) const { return captured<resume_at; }
 };

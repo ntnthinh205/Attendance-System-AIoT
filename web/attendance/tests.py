@@ -19,6 +19,7 @@ from host.gallery.database import FaceDatabase
 from host.api.app import create_app
 
 from .models import Employee, Event
+from .models import LocalAdmin
 from .selectors import LOCAL_TZ, observation_labels
 
 
@@ -33,7 +34,7 @@ class EspPostgresWebTests(TransactionTestCase):
         params = connection.settings_dict
         dsn = make_conninfo(dbname=params['NAME'], user=params['USER'], password=params['PASSWORD'],
                             host=params['HOST'], port=params['PORT'] or '5432', **params['OPTIONS'])
-        self.api = TestClient(create_app(self.face_path, dsn, 'integration-test-token'))
+        self.api = TestClient(create_app(self.face_path, dsn, 'integration-test-token', media_root=self.face_path.parent / 'private'))
         self.api.__enter__()
         self.addCleanup(self.api.__exit__, None, None, None)
         self.headers = {'Authorization': 'Bearer integration-test-token'}
@@ -48,7 +49,8 @@ class EspPostgresWebTests(TransactionTestCase):
                       'source': 'edge', 'similarity': .91, 'timestamp': int(self.capture.timestamp()),
                       'time_quality': 'system_clock', 'uptime_ms': 12345}
         manager = get_user_model().objects.create_user('integration-manager', password='test-password-123', is_staff=True)
-        Employee.objects.create(employee_id='legacy-test-manager', name='Legacy Test Manager', role='manager', user=manager)
+        identity = Employee.objects.create(employee_id='legacy-test-manager', name='Legacy Test Manager', role='manager')
+        LocalAdmin.objects.create(user=manager, legacy_employee=identity)
         self.client.force_login(manager)
 
     def send(self, event=None):

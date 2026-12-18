@@ -65,6 +65,7 @@ class ManagerChallenge(BaseModel):
     session_token: Secret | None = None
     target_id: EdgeID | None = None
     target_version: Annotated[int, Field(ge=1, le=0xffffffff)] | None = None
+    viewer_port: Annotated[int, Field(ge=1, le=65535)] | None = None
 
     @model_validator(mode='after')
     def deletion_target(self):
@@ -100,6 +101,7 @@ class ManagerPasswordRedeem(BaseModel):
     model_config = ConfigDict(strict=True, extra='forbid')
     device_id: EdgeID
     grant: Secret
+    session_token: Secret | None = None
 
 
 class EmployeeChange(ManagerRequest):
@@ -108,7 +110,7 @@ class EmployeeChange(ManagerRequest):
     employee_id: EdgeID
     expected_version: Annotated[int, Field(ge=0, le=0xfffffffe)]
     name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
-    role: Literal['employee', 'manager'] | None = None
+    role: Literal['employee'] | None = None
     model: Annotated[str, Field(pattern=MODEL_PATTERN)] | None = None
     embedding: Annotated[list[FiniteFloat], Field(min_length=512, max_length=512)] | None = None
     username: Annotated[str, Field(min_length=1, max_length=150, pattern=r'^[A-Za-z0-9@.+_-]+$')] | None = None
@@ -119,8 +121,8 @@ class EmployeeChange(ManagerRequest):
     @model_validator(mode='after')
     def operation_fields(self):
         if self.action == 'delete':
-            if not self.confirmed or self.delete_proof is None or self.expected_version == 0:
-                raise ValueError('Delete requires confirmation, a version and fresh face reauthentication')
+            if not self.confirmed or self.expected_version == 0:
+                raise ValueError('Delete requires confirmation and an employee version')
             if any(value is not None for value in (self.name, self.role, self.model, self.embedding,
                                                    self.username, self.password)):
                 raise ValueError('Delete cannot change employee fields')

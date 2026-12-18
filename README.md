@@ -47,11 +47,10 @@ USB, tìm cổng và thay `/dev/ttyACM0` bằng cổng vừa tìm được.
 ./run-local.sh viewer --port /dev/ttyACM0
 ```
 
-Lệnh mở [trang USB nội bộ](http://127.0.0.1:8765/) cho cả điểm danh và chế độ
-Quản lý. Camera truyền qua USB; yêu cầu Quản lý vẫn được ESP32-S3 xử lý qua
-mạng nội bộ. Có thể xem camera khi bo chưa có Wi-Fi, nhưng các nút Quản lý sẽ
-chờ kết nối. Muốn dùng tùy chọn đăng nhập Quản lý bằng mật khẩu để gỡ lỗi,
-mở trang thiết bị trực tiếp.
+Lệnh mở [trang điểm danh USB](http://127.0.0.1:8765/). Trang hiển thị xác nhận
+và đếm ngược trước khi quét lại. Để quản lý nhân viên, mở riêng
+[trang quản trị](http://127.0.0.1:8765/admin). Camera truyền qua USB và ESP32-S3
+xử lý yêu cầu quản trị qua mạng nội bộ.
 Khi cần xem chỉ số AI an toàn, mở `http://127.0.0.1:8765/?debug=1`.
 Khung này hiện thời gian inference, số chiều và norm L2; không hiển thị vector khuôn mặt.
 [Kiểm tra lần chạy đầu tiên](docs/SETUP.md#kiem-tra-lan-chay-dau)

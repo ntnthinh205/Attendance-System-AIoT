@@ -44,6 +44,11 @@ lines = ['#pragma once',
          f'static constexpr float EDGE_MODEL_MARGIN = {float(margin).hex()}f;',
          f'static constexpr bool EDGE_MODEL_EVALUATION = {str(evaluation).lower()};']
 if not a.initial_enrollment:
+    device_name = config.get('device_name', 'ESP32-S3')
+    if (not isinstance(device_name, str) or not device_name.strip()
+            or not device_name.isprintable() or len(device_name.encode()) > 96):
+        raise ValueError('device_name must contain 1–96 bytes of printable UTF-8 text')
+    lines.append(f'static constexpr const char *EDGE_DEVICE_NAME = {json.dumps(device_name.strip(), ensure_ascii=False)};')
     keys = {'wifi_ssid':'', 'wifi_password':'', 'server_url':'', 'api_token':''}
     for key, default in keys.items():
         value = config.get(key, default)

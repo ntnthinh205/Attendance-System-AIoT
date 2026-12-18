@@ -11,7 +11,7 @@ from django.utils import timezone
 from PIL import Image
 
 from host.media import detection_digest, store_image
-from .models import Employee, EmployeeActivity, Event
+from .models import Employee, EmployeeActivity, Event, LocalAdmin
 from .selectors import LOCAL_TZ
 from .services import submit_correction
 
@@ -37,11 +37,14 @@ class CorrectionDetailImageTests(TestCase):
         Image.new('RGB', (160, 120), (40, 90, 130)).save(buf, 'JPEG')
         self.jpeg = buf.getvalue()
         self.jpeg_hash = hashlib.sha256(self.jpeg).hexdigest()
-        self.client.force_login(self.manager.user)
+        self.client.force_login(self.manager.manager_account.user)
 
     def _make_employee(self, employee_id, role='employee'):
         user = get_user_model().objects.create_user(employee_id)
-        employee = Employee.objects.create(employee_id=employee_id, name=employee_id.title(), role=role, user=user)
+        employee = Employee.objects.create(employee_id=employee_id, name=employee_id.title(), role=role,
+                                           user=user if role == 'employee' else None)
+        if role == 'manager':
+            LocalAdmin.objects.create(user=user, legacy_employee=employee)
         EmployeeActivity.objects.create(employee=employee, valid_from=self.start - timedelta(days=30))
         return employee
 

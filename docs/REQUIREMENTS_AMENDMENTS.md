@@ -127,3 +127,58 @@ requirement.
   Browser checks cover saving in Manager Mode without capture. PostgreSQL
   integration checks compare the entire stored template row before and after
   an edit, and cover version checks, idempotency, and gallery publication.
+
+## A5 — Independent local admin and recoverable sync
+
+- **Amendment version** v1.3-A5.1, recorded 18 December 2026. The follow-up
+  clarifies that the USB viewer keeps its loopback origin and serves management
+  at `/admin` on that origin.
+- **Authorization and rationale** The user requested an independent password
+  admin, a dedicated `/admin`, prompt roster refresh, and recoverable
+  attendance writes after a deactivation left an old match stuck in the queue.
+- **Requirements** U002/U007, F03–F05, C10–C12/C16 and N16 apply to the
+  administration changes. A5 replaces A1's linked Employee password authority
+  and A2's provisional Employee bootstrap with an independent local admin.
+  The provisioned Manager face workflow remains available. Password traffic,
+  session/device binding, idle expiry, attendance pause, and same-admin delete
+  reauthentication retain their established security checks. Both sign-in
+  paths use the Edge's Manager workflow via the loopback viewer's `/admin`
+  or the Edge's LAN-only `/admin`. Eligible A2 credentials carry
+  forward, with the previous placeholder and its history preserved.
+- **Sync contract** U003, F06–F09, C06–C10/C14–C17, N15/N17–N20. PostgreSQL
+  emits roster-change notifications at commit and records a generation for
+  authenticated Edge polling. Detections from a known snapshot that matched
+  an employee inactive at capture enter history with an exclusion reason and
+  keep their original payload. They cannot change daily attendance. A late
+  upload captured during an active interval can still count. The existing
+  commit-before-ACK and retry content rules apply. The API journals validated
+  metadata before database writes and uses a 3-second connection timeout,
+  5-second statement limit and an 8-second transaction limit on PostgreSQL
+  17+. Image retention is still based on capture time. A rejected detection
+  remains queued while other eligible detections can upload.
+- **Traceability** Migration 0010 and the local admin bootstrap, API Manager,
+  gallery and detection routes, Edge `/admin`, the USB viewer, Django
+  detection history, API and native queue regressions. Physical end-to-end
+  authentication, synchronization latency, and endurance require board tests.
+
+## A6 — Separate manager accounts and confirm employee deactivation once
+
+**Version** v1.3-A6, recorded 18 December 2026. The user requested a dedicated
+manager account table, an employee-only admin roster, and one confirmation
+without additional authentication when deactivating an employee.
+
+- **U002/U007, F03–F05, C10–C12/C16, N16/N20.** Manager credentials are linked
+  through the dedicated `attendance_manager` table. Legacy employee rows used by
+  Manager faces, attendance, or audit keep their historical identities. The
+  migration moves their account association to the Manager table. Existing
+  website access follows that association. The admin employee editor neither
+  grants a Manager role nor modifies historical Manager records.
+- **U002, F04, C11/C16, N16.** An active device-bound Manager session and
+  confirmation of the exact employee/version authorize deactivation. This
+  replaces the fresh-authentication step in U002 p. 17 and the earlier
+  amendments. The transaction preserves attendance and audit records and
+  publishes the revised gallery. Older clients can still present a valid
+  one-use delete proof.
+- **Traceability.** Migration 0011, employee roster and change API, ESP32
+  Local Manager page, and regression tests for sign-in, employee-only writes,
+  confirmation, version checks, and historical data.

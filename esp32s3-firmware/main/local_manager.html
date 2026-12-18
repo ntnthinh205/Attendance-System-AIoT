@@ -35,23 +35,25 @@ li{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 li:first-child{margin-top:8px}
 li small{display:block;color:var(--muted);font-size:.875rem}
 #exit{margin-top:10px}
+#device-target{margin:4px 0 12px;color:var(--muted);overflow-wrap:anywhere}
+#device-open{text-align:left;overflow-wrap:anywhere}
+#device-open small{font-weight:500}
 .guide{position:relative;display:grid;place-items:center;width:calc(100% - 2px);aspect-ratio:4/3;margin:0 auto 12px;border-radius:20px;overflow:hidden;background:#17362f;box-shadow:0 0 0 1px var(--line)}
 .guide img,#alignment-guide{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #alignment-guide{display:none;pointer-events:none}
 .guide img:not([hidden])+#alignment-guide{display:block}
 .guide.confirmed #alignment-guide{display:none}
-.guide.face-ready{outline:3px solid #80ead0;outline-offset:-3px}
-#face-feedback{position:absolute;z-index:1;top:12px;left:12px;max-width:calc(100% - 24px);margin:0;padding:8px 12px;border-radius:999px;background:#10251fdc;color:#fff;text-align:center;font-weight:750;box-shadow:0 2px 14px #001a14a8}
-.guide.face-ready #face-feedback{background:#126653ef}
-.guide.face-pulse{animation:face-pulse .8s ease-out 1}
-@keyframes face-pulse{0%{box-shadow:0 0 0 0 #80ead0cc}65%{box-shadow:0 0 0 12px #80ead055}100%{box-shadow:0 0 0 0 #80ead000}}
 #preview-note{padding:12px;text-align:center;color:white}
 .check-in{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;padding:16px;background:linear-gradient(160deg,#103f33f5,#072d27e8);color:#f1fff9;text-align:center}
 .check-in.entering{animation:check-in-enter .22s ease-out}
 .check-in-mark{display:grid;place-items:center;width:clamp(32px,10vw,54px);aspect-ratio:1;border-radius:50%;background:#9dedcd;color:#0b4032;font-size:clamp(1.25rem,5vw,2rem);font-weight:800}
 .check-in-title{font-size:clamp(.9rem,3vw,1.1rem);font-weight:700;color:#b9f1db}
 .check-in-name{font-size:clamp(1.55rem,6vw,2.7rem);line-height:1.08;letter-spacing:-.035em;overflow-wrap:anywhere}
-.check-in-note{font-size:.88rem;color:#d0eee2}
+.check-in-note{font-size:.88rem;color:#d0eee2;font-variant-numeric:tabular-nums}
+.check-in-track{width:min(140px,48%);height:4px;overflow:hidden;border-radius:999px;background:#ffffff38}
+.check-in-track::before{content:'';display:block;height:100%;background:#9dedcd;transform-origin:left}
+.check-in.entering .check-in-track::before{animation:check-in-drain var(--check-in-duration,3s) linear both}
+@keyframes check-in-drain{to{transform:scaleX(0)}}
 @keyframes check-in-enter{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
 .sync-status{display:grid;gap:8px;margin:10px 0 0;padding:12px 14px;border-radius:12px;background:#dff3e9;color:#154137;font-weight:700}
 .sync-status[data-tone="warning"]{background:#fff0d6;color:#754a12}
@@ -59,21 +61,21 @@ li small{display:block;color:var(--muted);font-size:.875rem}
 .sync-track{height:5px;border-radius:4px;overflow:hidden;background:#a8d7c8}
 .sync-track::before{content:'';display:block;width:42%;height:100%;border-radius:inherit;background:#12715a;animation:sync-sweep 1.15s ease-in-out infinite alternate}
 @keyframes sync-sweep{to{transform:translateX(138%)}}
-@media (prefers-reduced-motion:reduce){.check-in.entering,.sync-track::before{animation:none}}
+@media (prefers-reduced-motion:reduce){.check-in.entering,.check-in.entering .check-in-track::before,.sync-track::before{animation:none}}
 #attendance-sync{margin-bottom:12px}
 @media (min-width:740px){
   main.capture-layout{max-width:860px}
   .capture-layout #workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:20px;align-items:start}
   .capture-layout .guide{margin-bottom:0}
 }
-@media (prefers-reduced-motion:reduce){button{transition:none}.guide.face-pulse{animation:none}}
 </style>
 <main id="control">
   <header>
     <span class="brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5m5-4 3 3 5-6"/></svg></span>
-    Điểm danh
+    <span id="page-title">Điểm danh</span>
     <span id="expiry" hidden></span>
   </header>
+  <p id="device-target" hidden>Thiết bị nhận thay đổi: <strong id="device-identity"></strong></p>
   <p id="message" class="notice" role="status" hidden></p>
   <div id="workspace">
     <div id="guide" class="guide" hidden>
@@ -86,16 +88,28 @@ li small{display:block;color:var(--muted);font-size:.875rem}
         <ellipse cx="160" cy="117" rx="78" ry="90" fill="none" stroke="#b2eadf" stroke-width=".8" stroke-dasharray="3 4" opacity=".5"/>
         <path d="M102 91H218" fill="none" stroke="#b2eadf" stroke-width="1" stroke-dasharray="3 3" opacity=".65"/>
       </svg>
-      <p id="face-feedback" hidden aria-live="polite"></p>
       <p id="preview-note">Đang chờ hình camera…</p>
       <div class="check-in" id="check-in" role="status" hidden>
         <span class="check-in-mark" aria-hidden="true">✓</span>
         <span class="check-in-title">Điểm danh thành công</span>
         <strong class="check-in-name" id="check-in-name"></strong>
-        <span class="check-in-note" id="check-in-note">Tạm dừng quét trong 3 giây</span>
+        <span class="check-in-note" id="check-in-note" aria-live="off"></span>
+        <div class="check-in-track" aria-hidden="true"></div>
       </div>
     </div>
     <div>
+      <section id="devices" hidden>
+        <h1>Thiết bị</h1>
+        <ul aria-label="Danh sách thiết bị">
+          <li id="device-entry" hidden>
+            <button id="device-open" class="primary secondary" type="button">
+              <strong id="device-name"></strong>
+              <small id="device-id"></small>
+            </button>
+          </li>
+        </ul>
+        <p id="device-list-status" role="status" hidden></p>
+      </section>
       <section id="session">
         <h1 id="mode">Điều khiển tại chỗ</h1>
         <p id="attendance-result" role="status" hidden></p>
@@ -105,18 +119,16 @@ li small{display:block;color:var(--muted);font-size:.875rem}
         </div>
         <p id="instruction" hidden></p>
         <button id="start" class="primary" type="button" disabled>Mở chế độ quản lý</button>
-        <button id="verify" class="primary" type="button" hidden>Xác thực khuôn mặt</button>
         <form id="password-login" hidden autocomplete="on">
-          <p>Hoặc đăng nhập bằng tài khoản Quản lý.</p>
+          <p>Đăng nhập bằng tài khoản quản trị.</p>
           <label>Tên đăng nhập<input id="manager-username" maxlength="150" autocomplete="username" required></label>
           <label>Mật khẩu<input id="manager-password" type="password" maxlength="128" autocomplete="current-password" required></label>
           <button class="primary" type="submit">Đăng nhập</button>
         </form>
-        <button id="remove" class="primary danger" type="button" hidden>Xác nhận ngừng hoạt động</button>
-        <button id="cancel-delete" class="primary secondary" type="button" hidden>Hủy</button>
       </section>
       <section id="management" hidden>
         <h1>Nhân viên</h1>
+        <button id="back-to-devices" class="primary secondary" type="button">Danh sách thiết bị</button>
         <button id="new" class="primary" type="button">Thêm nhân viên</button>
         <ul id="roster" aria-label="Danh sách nhân viên"></ul>
         <button id="refresh" class="primary secondary" type="button">Tải lại danh sách</button>
@@ -126,12 +138,12 @@ li small{display:block;color:var(--muted);font-size:.875rem}
         <form id="employee-form">
           <label>Mã nhân viên<input id="employee-id" maxlength="63" pattern="[A-Za-z0-9_\-]+" required autocomplete="off"></label>
           <label>Họ và tên<input id="employee-name" maxlength="80" required autocomplete="off"></label>
-          <label>Vai trò<select id="employee-role"><option value="employee">Nhân viên</option><option value="manager">Quản lý</option></select></label>
           <div id="account-fields">
             <label>Tên đăng nhập<input id="username" maxlength="150" pattern="[A-Za-z0-9@.+_\-]+" autocomplete="off" required></label>
             <label>Mật khẩu ban đầu<input id="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required aria-describedby="password-min"></label>
             <p id="password-min">Ít nhất 10 ký tự, không chỉ gồm chữ số và không chứa tên đăng nhập.</p>
           </div>
+          <div id="enrollment-preview"></div>
           <p id="capture-state" role="status"></p>
           <button id="capture" class="primary" type="button">Bắt đầu quét khuôn mặt</button>
           <button id="save" class="primary" type="submit" hidden>Lưu nhân viên</button>
@@ -140,36 +152,32 @@ li small{display:block;color:var(--muted);font-size:.875rem}
       </section>
       <button id="retry" class="primary" type="button" hidden>Gửi lại thay đổi</button>
       <button id="apply" class="primary secondary" type="button" hidden>Đồng bộ lại thiết bị</button>
-      <button id="exit" class="primary secondary" type="button" hidden>Thoát về điểm danh</button>
+      <button id="exit" class="primary secondary" type="button" hidden>Đăng xuất</button>
     </div>
   </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const viewer = new URL(document.referrer || location.href);
-const query = new URLSearchParams(location.search);
-const controlPrefix = window.managerControlPrefix || '';
-const passwordDebugEnabled = !controlPrefix && query.get('debug') === '1';
-const entry = query.get('from');
-const fromViewer = (entry === 'camera' || entry === 'usb') &&
-  viewer.origin !== location.origin && viewer.protocol === 'http:' &&
-  /^(?:localhost|(?:127|10)\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(viewer.hostname);
-const singlePageUsb = fromViewer && entry === 'usb';
-let usbPreviewUrl = window.managerUsbStreamUrl ||
-  (fromViewer ? new URL('/stream', viewer.origin).href : '');
-let state = {mode:'connecting'}, editing = null, editorOpen = false, deletion = null;
-let locked = false, revision = 0, feedback = '', readyWas = false;
-let lastCheckIn = '', confirmedName = '', confirmationTimer;
+const adminPage = ['/admin', '/manager-preview'].includes(location.pathname);
+const statusUrl = window.managerStatusUrl || '/status';
+const previewUrl = window.managerPreviewUrl || '/preview';
+const previewHeaders = {'X-Local-Control':'1'};
+if (adminPage) {
+  previewHeaders['X-Enrollment-Preview'] = '1';
+  $('enrollment-preview').append($('guide'));
+}
+text('page-title', adminPage ? 'Quản trị' : 'Điểm danh');
+document.title = adminPage ? 'Quản trị thiết bị' : 'Điểm danh tại chỗ';
+let state = {mode:'connecting'}, editing = null, editorOpen = false;
+let selectedDeviceId = '';
+let locked = false, revision = 0, feedback = '';
+let lastCheckIn = '', confirmedName = '', confirmedUntil = 0, confirmationTimer;
 let noticeTimer;
 const deviceResponsePending = 'Chưa nhận được phản hồi từ thiết bị. Chờ trang cập nhật trước khi thử lại.';
 const deviceDisconnected = 'Mất kết nối thiết bị. Kiểm tra mạng và thử lại.';
 let previewBlob = '';
 let previewUpdated = 0;
-$('camera-preview').addEventListener('error', () => {
-  if (!singlePageUsb || !usbPreviewUrl) return;
-  usbPreviewUrl = '';
-  clearPreview();
-});
+let previewRequest;
 const captureGuidance = {
   no_face:'Đưa một khuôn mặt vào giữa khung hình.',
   multiple_faces:'Chỉ để một người đứng trước camera.',
@@ -200,14 +208,16 @@ function clearPreview() {
 }
 
 async function pollPreview() {
-  if (!usbPreviewUrl && !$('guide').hidden) {
+  if (!$('guide').hidden) {
+    previewRequest = new AbortController();
     try {
-      const response = await fetch('/preview', {
-        cache:'no-store', headers:{'X-Local-Control':'1'}
+      const response = await fetch(previewUrl, {
+        cache:'no-store', signal:AbortSignal.any([previewRequest.signal, AbortSignal.timeout(4000)]),
+        headers:previewHeaders
       });
       if (!response.ok) throw Error();
       const frame = await response.blob();
-      if (!$('guide').hidden) {
+      if (!previewRequest.signal.aborted && !$('guide').hidden) {
         if (previewBlob) URL.revokeObjectURL(previewBlob);
         previewBlob = URL.createObjectURL(frame);
         previewUpdated = performance.now();
@@ -217,6 +227,8 @@ async function pollPreview() {
       }
     } catch {
       if (performance.now() - previewUpdated > 2500) clearPreview();
+    } finally {
+      previewRequest = undefined;
     }
   }
   setTimeout(pollPreview, document.hidden ? 1000 : 250);
@@ -230,46 +242,65 @@ function canSaveEmployee() {
   return needsFaceCapture() ? state.mode === 'enrolling' && state.face_ready : state.mode === 'manager';
 }
 
+function deviceIdentity() {
+  if (!state.device_id) return 'Đang chờ mã thiết bị';
+  return `${state.device_name || 'ESP32-S3'} (${state.device_id})`;
+}
+
 function render(repeatNotice = false) {
-  const {mode, face_ready, retry_pending, delete_ready} = state;
-  const verifying = mode === 'authenticating' || mode === 'reauthenticating';
-  const managing = ['manager','enrolling','reauthenticating'].includes(mode);
-  const deleting = mode === 'reauthenticating' || delete_ready;
-  const showEditor = managing && !deleting && editorOpen;
+  const {mode, face_ready, retry_pending} = state;
+  const verifying = mode === 'authenticating';
+  const managing = ['manager','enrolling'].includes(mode);
+  const showEditor = managing && editorOpen;
   const pendingGallery = state.committed_revision && !state.cache_applied;
   const waiting = locked || state.busy;
+  const selected = adminPage && Boolean(selectedDeviceId) && state.device_id === selectedDeviceId;
+  const deviceAvailable = Boolean(state.device_id) && mode !== 'connecting' &&
+    !state.evaluation_only && state.control_available !== false;
   const seconds = state.idle_seconds_left || 0;
   const captureHint = captureGuidance[state.capture_quality_status] ||
     'Căn mặt vào giữa khung, nhìn thẳng vào camera và giữ đầu thẳng. Đảm bảo đủ sáng.';
 
   $('expiry').hidden = !seconds;
   text('expiry', seconds ? `Còn ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}` : '');
-  $('session').hidden = managing && !deleting;
-  $('management').hidden = !managing || deleting || showEditor;
-  $('editor').hidden = !showEditor;
-  text('mode', deleting ? (delete_ready ? 'Ngừng hoạt động' : 'Xác thực lại') :
-    verifying ? 'Xác thực quản lý' : 'Điểm danh tại chỗ');
-  const showCamera = showEditor ? needsFaceCapture() :
-    Boolean(controlPrefix) || verifying ||
-      (singlePageUsb ? mode !== 'connecting' : mode === 'attendance' && !fromViewer);
-  const showAttendance = mode === 'attendance';
+  $('devices').hidden = !adminPage || selected;
+  $('device-entry').hidden = !state.device_id;
+  $('device-open').disabled = waiting || !deviceAvailable;
+  text('device-name', state.device_name || 'ESP32-S3');
+  text('device-id', state.device_id || '');
+  $('device-list-status').hidden = deviceAvailable;
+  text('device-list-status', state.device_id ? 'Thiết bị chưa sẵn sàng để quản lý.' : 'Đang chờ thiết bị kết nối.');
+  $('device-target').hidden = !selected;
+  text('device-identity', deviceIdentity());
+  $('session').hidden = adminPage && (!selected || (managing));
+  $('management').hidden = !selected || !managing || showEditor;
+  $('editor').hidden = !selected || !showEditor;
+  text('mode', verifying && adminPage ? 'Xác thực quản trị' : adminPage ? 'Đăng nhập quản trị' : 'Điểm danh tại chỗ');
+  const showAttendance = !adminPage && mode === 'attendance';
+  const showEnrollmentPreview = selected && showEditor && !editing && !face_ready && !retry_pending;
+  const showCamera = showAttendance || showEnrollmentPreview;
+  const now = performance.now();
   const newCheckIn = showAttendance && showCamera && state.check_in && state.check_in !== lastCheckIn;
   if (newCheckIn) {
     lastCheckIn = state.check_in;
-    confirmedName = state.check_in_name ?? state.recognition_name;
+    confirmedName = state.check_in_name ?? state.recognition_name ?? '';
+    const remaining = Math.min(3000, Math.max(0, state.check_in_ms ?? 3000));
+    confirmedUntil = now + remaining;
     clearTimeout(confirmationTimer);
     confirmationTimer = setTimeout(() => {
       confirmedName = '';
       render();
-    }, 3000);
-  } else if (!showAttendance) {
-    confirmedName = '';
+    }, remaining);
+  } else if (!showAttendance || state.check_in_excluded) {
+    confirmedUntil = 0;
   }
-  const confirmed = showAttendance && showCamera && Boolean(confirmedName);
+  const confirmed = showAttendance && !state.check_in_excluded && now < confirmedUntil;
+  text('check-in-note', confirmed ? `Quét lại sau ${Math.ceil((confirmedUntil - now) / 1000)} giây` : '');
   text('check-in-name', confirmedName);
   const confirmation = $('check-in');
   confirmation.hidden = !confirmed;
   if (confirmed && newCheckIn) {
+    confirmation.style.setProperty('--check-in-duration', `${confirmedUntil - now}ms`);
     confirmation.classList.remove('entering');
     void confirmation.offsetWidth;
     confirmation.classList.add('entering');
@@ -286,12 +317,15 @@ function render(repeatNotice = false) {
   }[state.event_status];
   const pending = state.pending_events;
   const offline = state.wifi === false;
-  const syncing = !eventNotice && !offline && state.syncing_events && pending > 0;
+  const syncing = !eventNotice && !offline && state.syncing_events && pending > 0 &&
+    (!state.sync_error || state.sync_error === 'none');
   const syncError = state.sync_error && state.sync_error !== 'none';
   const sync = eventNotice || (offline ? (pending > 0 ? `Mất mạng · ${pending} lượt chờ` : 'Mất mạng') :
     syncing ? `Đang đồng bộ · ${pending} lượt chờ` :
+    state.sync_error === 'inactive_employee' ? 'Đã lưu lịch sử. Nhân viên đã ngừng hoạt động nên lượt này không tính điểm danh.' :
+    state.sync_error === 'timeout' ? 'Quá thời gian đồng bộ. Thiết bị giữ bản ghi để gửi lại.' :
     syncError ? 'Chưa đồng bộ được. Các lượt đã lưu vẫn được giữ trên thiết bị.' :
-    state.event_synced ? (pending > 0 ? `Đã đồng bộ lượt này · ${pending} lượt chờ` : 'Đã đồng bộ lượt này.') :
+    state.event_synced ? (pending > 0 ? `Đã lưu thành công · ${pending} lượt chờ` : 'Đã lưu thành công.') :
     pending > 0 ? (state.event_status === 'saved' ? `Đã lưu tại thiết bị · ${pending} lượt chờ đồng bộ` :
       `${pending} lượt chờ đồng bộ`) :
     state.event_status === 'saved' ? 'Đã lưu tại thiết bị · Chờ xác nhận từ máy chủ' : '');
@@ -301,59 +335,33 @@ function render(repeatNotice = false) {
   $('attendance-sync').dataset.tone = eventNotice ? 'error' : offline || (!syncing && syncError) ? 'warning' : 'normal';
   $('sync-track').hidden = !syncing;
   text('sync-label', sync);
-  const scanning = verifying || (showEditor && mode === 'enrolling');
-  const ready = scanning && Boolean(face_ready);
   $('control').classList.toggle('capture-layout', showCamera);
-  const guide = $('guide');
-  guide.hidden = !showCamera;
-  guide.classList.toggle('face-ready', ready);
-  if (ready && !readyWas) {
-    guide.classList.remove('face-pulse');
-    void guide.offsetWidth;
-    guide.classList.add('face-pulse');
-  } else if (!ready) {
-    guide.classList.remove('face-pulse');
-  }
-  readyWas = ready;
-  const faceFeedback = $('face-feedback');
-  faceFeedback.hidden = !scanning;
-  text('face-feedback', ready ?
-    (mode === 'enrolling' ? '✓ Đã nhận khuôn mặt — có thể lưu nhân viên' : '✓ Đã nhận diện khuôn mặt Quản lý') :
-    (mode === 'enrolling' ? captureHint : 'Đang quét khuôn mặt Quản lý…'));
+  $('guide').hidden = !showCamera;
   if (!showCamera) {
+    previewRequest?.abort();
     clearPreview();
-  } else if (usbPreviewUrl) {
-    const image = $('camera-preview');
-    if (image.getAttribute('src') !== usbPreviewUrl) image.src = usbPreviewUrl;
-    image.hidden = false;
-    $('preview-note').hidden = true;
   }
-  $('instruction').hidden = !verifying && !delete_ready;
-  text('instruction', delete_ready ? `Ngừng hoạt động ${deletion?.name || 'nhân viên đã chọn'}? Lịch sử vẫn được giữ.` :
-    face_ready ? 'Đã thấy khuôn mặt. Chọn xác thực để tiếp tục.' : 'Nhìn thẳng vào camera của thiết bị.');
-  $('start').hidden = mode !== 'attendance' && mode !== 'connecting';
-  $('start').disabled = waiting || mode !== 'attendance' || state.evaluation_only === true || state.control_available === false;
+  $('instruction').hidden = !selected || !verifying;
+  text('instruction', 'Đăng nhập bằng mật khẩu quản trị.');
+  $('start').hidden = !selected || mode !== 'attendance';
+  $('start').disabled = waiting || !deviceAvailable;
   text('start', state.control_available === false ?
     'Mở chế độ quản lý khi kết nối lại' : 'Mở chế độ quản lý');
-  $('verify').hidden = !verifying;
-  $('verify').disabled = waiting || !face_ready;
   const passwordForm = $('password-login');
-  passwordForm.hidden = !passwordDebugEnabled || !verifying;
+  passwordForm.hidden = !selected || !verifying || !state.password_challenge;
   for (const input of passwordForm.querySelectorAll('input,button')) input.disabled = waiting || passwordForm.hidden;
-  $('remove').hidden = !delete_ready;
-  $('remove').disabled = waiting || retry_pending;
-  $('cancel-delete').hidden = !deleting || retry_pending;
-  $('exit').hidden = mode === 'attendance' || mode === 'connecting';
+  $('exit').hidden = !adminPage || mode === 'attendance' || mode === 'connecting';
   $('capture').hidden = !needsFaceCapture() || mode === 'enrolling';
   $('capture').disabled = waiting || retry_pending;
   $('save').hidden = !canSaveEmployee() || retry_pending;
   $('save').disabled = waiting;
   $('new').disabled = waiting || retry_pending;
   $('refresh').disabled = waiting;
-  $('retry').hidden = !managing || !retry_pending;
-  $('apply').hidden = !managing || !pendingGallery || retry_pending;
+  $('back-to-devices').disabled = waiting || retry_pending;
+  $('retry').hidden = !selected || !managing || !retry_pending;
+  $('apply').hidden = !selected || !managing || !pendingGallery || retry_pending;
   $('retry').disabled = $('apply').disabled = $('exit').disabled = waiting;
-  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã nhận khuôn mặt. Bấm “Lưu nhân viên” để hoàn tất.' : `${captureHint} Thiết bị sẽ tự nhận ngay khi khuôn mặt đạt yêu cầu.`) : '');
+  text('capture-state', mode === 'enrolling' ? (face_ready ? 'Đã nhận khuôn mặt. Bấm “Lưu nhân viên” để hoàn tất.' : `${captureHint} Thiết bị sẽ tự nhận ngay khi khuôn mặt đạt yêu cầu.`) : (showEnrollmentPreview ? captureHint : ''));
   const notice = waiting ? 'Đang xử lý…' : (retry_pending ? 'Chưa xác nhận được thay đổi. Hãy gửi lại.' : feedback || (
     pendingGallery ? 'Máy chủ đã lưu. Thiết bị chưa cập nhật.' :
     mode === 'connecting' ? 'Đang kết nối thiết bị…' : managing || verifying ? 'Đã tạm dừng điểm danh.' : ''));
@@ -368,8 +376,10 @@ function render(repeatNotice = false) {
 }
 
 function accept(next) {
-  if (next.mode === 'attendance' && state.mode !== 'attendance') {
-    editing = deletion = null;
+  const changedDevice = next.device_id && selectedDeviceId && next.device_id !== selectedDeviceId;
+  if (changedDevice || (next.mode === 'attendance' && state.mode !== 'attendance')) {
+    selectedDeviceId = '';
+    editing = null;
     editorOpen = false;
     $('employee-form').reset();
     $('roster').replaceChildren();
@@ -386,13 +396,13 @@ async function command(action, fields = {}) {
   feedback = '';
   render();
   try {
-    const response = await fetch(controlPrefix + '/manager', {
+    const response = await fetch('/admin', {
       method:'POST', headers:{'Content-Type':'application/json','X-Local-Control':'1'},
       body:JSON.stringify({action, ...fields})
     });
     const next = await response.json();
     if (!response.ok) {
-      feedback = response.status === 401 ? 'Hãy xác thực lại bằng khuôn mặt hoặc tài khoản Quản lý.' :
+      feedback = response.status === 401 ? 'Hãy đăng nhập lại bằng mật khẩu quản trị.' :
         response.status === 502 ? deviceResponsePending :
         'Chưa thể thực hiện. Vui lòng thử lại.';
       return;
@@ -416,7 +426,6 @@ function openEditor(person) {
   $('employee-id').value = person?.employee_id || '';
   $('employee-id').readOnly = Boolean(person);
   $('employee-name').value = person?.name || '';
-  $('employee-role').value = person?.role || 'employee';
   $('account-fields').hidden = Boolean(person);
   $('username').required = $('password').required = !person;
   text('form-title', person ? 'Cập nhật nhân viên' : 'Thêm nhân viên');
@@ -439,7 +448,7 @@ function roster(people) {
     const edit = document.createElement('button');
     const remove = document.createElement('button');
     name.textContent = person.name;
-    label.textContent = `${person.employee_id} · ${person.role === 'manager' ? 'Quản lý' : 'Nhân viên'}${person.recognition_enabled === false ? ' · Chưa đăng ký khuôn mặt' : ''}`;
+    label.textContent = `${person.employee_id}${person.recognition_enabled === false ? ' · Chưa đăng ký khuôn mặt' : ''}`;
     actions.className = 'actions';
     edit.type = remove.type = 'button';
     edit.className = 'secondary';
@@ -448,9 +457,8 @@ function roster(people) {
     remove.className = 'text-danger';
     remove.textContent = 'Ngừng hoạt động';
     remove.onclick = () => {
-      if (!confirm(`Ngừng hoạt động ${person.name}? Bạn cần xác thực lại bằng khuôn mặt hoặc tài khoản Quản lý.`)) return;
-      deletion = person;
-      command('delete_begin',{employee_id:person.employee_id,version:person.version,confirmed:true});
+      if (!confirm(`Ngừng hoạt động ${person.name} (${person.employee_id}) trên ${deviceIdentity()}? Lịch sử sẽ được giữ.`)) return;
+      save('remove',{employee_id:person.employee_id,expected_version:person.version,confirmed:true});
     };
     actions.append(edit, remove);
     row.append(name, label, actions);
@@ -471,20 +479,34 @@ async function save(action, fields) {
   $('password').value = '';
   if (next?.change_committed && next.mode === 'manager') {
     editorOpen = false;
-    deletion = null;
     $('employee-form').reset();
     await command('list');
   }
 }
 
 $('start').onclick = () => command('start');
-$('verify').onclick = async () => {
-  const next = await command('verify');
-  if (next?.mode === 'manager' && !next.delete_ready) command('list');
+$('device-open').onclick = async () => {
+  selectedDeviceId = state.device_id;
+  feedback = '';
+  render();
+  if (state.mode === 'attendance') {
+    const next = await command('start');
+    if (next?.password_challenge) $('manager-username').focus();
+  } else if (state.mode === 'manager') {
+    await command('list');
+  } else if (state.mode === 'enrolling' && !state.retry_pending) {
+    if ((await command('cancel'))?.mode === 'manager') await command('list');
+  }
+};
+$('back-to-devices').onclick = () => {
+  selectedDeviceId = '';
+  feedback = '';
+  render();
+  $('device-open').focus();
 };
 $('password-login').onsubmit = async event => {
   event.preventDefault();
-  if (!passwordDebugEnabled || event.currentTarget.hidden) return;
+  if (!adminPage || event.currentTarget.hidden) return;
   const username = $('manager-username').value;
   const password = $('manager-password').value;
   const challenge = state.password_challenge, deviceId = state.device_id, apiUrl = state.password_auth_url;
@@ -499,7 +521,7 @@ $('password-login').onsubmit = async event => {
     const endpoint = new URL('/v2/manager/password-authenticate', apiUrl);
     endpoint.searchParams.set('device_id', deviceId);
     const response = await fetch(endpoint, {method:'POST', mode:'cors', credentials:'omit', cache:'no-store',
-      referrerPolicy:'no-referrer', headers:{'Content-Type':'application/json'},
+      signal:AbortSignal.timeout(10000), referrerPolicy:'no-referrer', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({device_id:deviceId,challenge,username,password})});
     const result = await response.json();
     if (!response.ok) {
@@ -516,28 +538,23 @@ $('password-login').onsubmit = async event => {
   }
   if (grant) {
     const next = await command('password_redeem',{grant});
-    if (next?.mode === 'manager' && !next.delete_ready) command('list');
+    if (next?.mode === 'manager') command('list');
   } else if (feedback.includes('5 phút')) {
     await command('cancel_auth');
   }
 };
-$('exit').onclick = async () => {
-  const next = await command('exit');
-  if (fromViewer && !singlePageUsb && next?.mode === 'attendance') location.replace(viewer.origin + '/');
-};
+$('exit').onclick = () => command('exit');
 $('refresh').onclick = () => command('list');
 $('new').onclick = () => openEditor(null);
 $('capture').onclick = () => command('enroll');
 $('cancel').onclick = closeEditor;
-$('cancel-delete').onclick = () => command('cancel');
 $('retry').onclick = () => save('retry');
 $('apply').onclick = () => command('apply');
-$('remove').onclick = () => save('remove');
 $('employee-form').onsubmit = event => {
   event.preventDefault();
   if (!canSaveEmployee() || state.retry_pending || locked) return;
   const fields = {kind:editing ? 'update' : 'create', employee_id:$('employee-id').value,
-    expected_version:editing?.version || 0, name:$('employee-name').value.trim(), role:$('employee-role').value};
+    expected_version:editing?.version || 0, name:$('employee-name').value.trim(), role:'employee'};
   if (!fields.name) {
     feedback = 'Hãy nhập họ và tên.';
     render(true);
@@ -561,8 +578,8 @@ async function poll() {
   if (!locked) {
     const before = revision;
     try {
-      const response = await fetch(controlPrefix + '/status', {
-        cache:'no-store', headers:{'X-Local-Control':'1'}
+      const response = await fetch(statusUrl, {
+        cache:'no-store', signal:AbortSignal.timeout(4000), headers:{'X-Local-Control':'1'}
       });
       const next = await response.json();
       if (!locked && before === revision) {
@@ -575,7 +592,7 @@ async function poll() {
           feedback = response.status === 403 ?
             'Hãy dùng trình duyệt đã mở chế độ Quản lý, hoặc chờ phiên hết hạn rồi tải lại trang.' :
             'Phiên điều khiển không khả dụng. Hãy mở lại trang.';
-          accept({mode:'connecting'});
+          accept({mode:'connecting', device_id:next.device_id, device_name:next.device_name});
         }
       }
     } catch {

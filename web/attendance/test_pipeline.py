@@ -34,7 +34,7 @@ from .identity import bootstrap_local_admin
 from host.dev_tls import generate
 from host.media import image_path
 from .models import (Attendance, AuditHistory, Correction, DeviceManagerSession, Employee,
-                     EmployeeActivity, Event, FaceTemplate, GallerySnapshot, ManagerOperation)
+                     EmployeeActivity, Event, FaceTemplate, GallerySnapshot, LocalAdmin, ManagerOperation)
 from .retention import expire_images
 from .selectors import LOCAL_TZ
 from .services import AttendanceConflict, decide_correction, direct_edit, submit_correction
@@ -77,12 +77,15 @@ class PipelineTests(TransactionTestCase):
         image = BytesIO()
         Image.new('RGB', (320, 240), (80, 120, 160)).save(image, 'JPEG')
         self.jpeg = image.getvalue()
-        self.client.force_login(self.manager.user)
+        self.client.force_login(self.manager.manager_account.user)
         self.filters = {'from': self.day.isoformat(), 'to': self.day.isoformat(), 'employee_id':'worker'}
 
     def person(self, identity, index, role='employee'):
         user = get_user_model().objects.create_user(identity)
-        employee = Employee.objects.create(employee_id=identity, name=identity.title(), role=role, user=user)
+        employee = Employee.objects.create(employee_id=identity, name=identity.title(), role=role,
+                                           user=user if role == 'employee' else None)
+        if role == 'manager':
+            LocalAdmin.objects.create(user=user, legacy_employee=employee)
         active_from = self.start - timedelta(days=60)
         EmployeeActivity.objects.create(employee=employee, valid_from=active_from)
         FaceTemplate.objects.create(employee=employee, version=1, embedding=vector(index), created_at=active_from)
@@ -112,14 +115,15 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return {'device_id':'test-edge', 'session_token':response.json()['session_token']}
 
-    def manager_password_attempt(self, challenge, password, *, username='manager', origin='http://testclient'):
+    def manager_password_attempt(self, challenge, password, *, username='admin', origin='http://testclient'):
         return self.api.post('/v2/manager/password-authenticate', headers={'Origin':origin}, json={
             'device_id':'test-edge','challenge':challenge,'username':username,'password':password})
 
     def test_manager_account_login_uses_local_challenge_https_grant_and_device_session(self):
         password='Manager-password-test-940218!'
-        self.manager.user.set_password(password)
-        self.manager.user.save(update_fields=['password'])
+        bootstrap_local_admin(password)
+        self.manager.manager_account.user.set_password(password)
+        self.manager.manager_account.user.save(update_fields=['password'])
         challenge_response=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'})
         self.assertEqual(challenge_response.json()['expires_in'],120)
         challenge=challenge_response.json()['challenge']
@@ -139,13 +143,49 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(redeemed.status_code,200,redeemed.text)
         self.assertEqual(redeemed.json()['expires_in'],600)
         credentials={'device_id':'test-edge','session_token':redeemed.json()['session_token']}
-        self.assertEqual(self.post_manager('employees',credentials).status_code,200)
+        roster = self.post_manager('employees', credentials)
+        self.assertEqual(roster.status_code, 200)
+        self.assertEqual([employee['employee_id'] for employee in roster.json()['employees']], ['other', 'worker'])
+        self.assertIsNone(self.manager.user_id)
         self.assertEqual(self.post_manager('password-redeem',{'device_id':'test-edge','grant':grant}).status_code,401)
+
+    def test_legacy_manager_logs_in_from_manager_table_and_is_protected_from_employee_crud(self):
+        password = 'Legacy-manager-secret-843791!'
+        manager = self.manager.manager_account.user
+        manager.set_password(password)
+        manager.save(update_fields=['password'])
+        challenge = self.post_manager('challenge', {'device_id': 'test-edge', 'purpose': 'login'}).json()['challenge']
+        approved = self.manager_password_attempt(challenge, password, username=manager.username)
+        self.assertEqual(approved.status_code, 200, approved.text)
+        login = self.post_manager('password-redeem', {'device_id': 'test-edge', 'grant': approved.json()['grant']})
+        credentials = dict(device_id='test-edge', session_token=login.json()['session_token'])
+        direct_change = dict(credentials, operation_id='change-manager', action='update',
+                             employee_id='manager', expected_version=1, name='Changed', role='employee')
+        self.assertEqual(self.post_manager('change', direct_change).status_code, 409)
+        self.assertEqual(self.post_manager('change', dict(direct_change, employee_id='worker',
+                                                          role='manager')).status_code, 422)
+        self.assertEqual(self.post_manager('challenge', dict(credentials, purpose='delete',
+                         target_id='manager', target_version=1)).status_code, 409)
+        self.assertEqual(Client().post('/login/', {'username': manager.username, 'password': password}).status_code, 302)
+
+    def test_loopback_admin_password_challenge_is_bound_to_viewer_port(self):
+        password = 'Loopback-admin-test-secret-724917!'
+        bootstrap_local_admin(password)
+        response = self.post_manager('challenge', {'device_id': 'test-edge', 'purpose': 'login',
+                                                    'viewer_port': 8765})
+        challenge = response.json()['challenge']
+        origin = 'http://127.0.0.1:8765'
+        cors = self.api.options('/v2/manager/password-authenticate', params={'device_id': 'test-edge'},
+                               headers={'Origin': origin, 'Access-Control-Request-Method': 'POST'})
+        self.assertEqual(cors.status_code, 204)
+        self.assertEqual(cors.headers['Access-Control-Allow-Origin'], origin)
+        for other in ('http://127.0.0.1:8766', 'http://testclient'):
+            self.assertEqual(self.manager_password_attempt(challenge, password, origin=other).status_code, 403)
+        self.assertEqual(self.manager_password_attempt(challenge, password, origin=origin).status_code, 200)
 
     def test_manager_password_login_locks_after_five_invalid_attempts(self):
         password='Manager-password-test-940218!'
-        self.manager.user.set_password(password)
-        self.manager.user.save(update_fields=['password'])
+        bootstrap_local_admin(password)
         challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
         for attempt in range(4):
             response=self.manager_password_attempt(challenge,'wrong-password')
@@ -155,27 +195,92 @@ class PipelineTests(TransactionTestCase):
         challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
         self.assertEqual(self.manager_password_attempt(challenge,password).status_code,429)
 
-    def test_password_bootstrap_manager_enrolls_face_and_enters_canonical_gallery(self):
-        admin=bootstrap_local_admin('Manager-bootstrap-test-secret-734821!')
-        challenge=self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
-        auth=self.manager_password_attempt(challenge,'Manager-bootstrap-test-secret-734821!',username='admin')
-        self.assertEqual(auth.status_code,200,auth.text)
-        credentials=self.post_manager('password-redeem',{'device_id':'test-edge','grant':auth.json()['grant']}).json()
-        credentials={'device_id':'test-edge','session_token':credentials['session_token']}
-        roster=self.post_manager('employees',credentials).json()['employees']
-        provisional=next(row for row in roster if row['employee_id']=='initial-manager')
-        self.assertFalse(provisional['recognition_enabled'])
-        self.assertNotIn('initial-manager',GallerySnapshot.objects.get(pk=self.revision).members)
-        change=dict(credentials,operation_id='enroll-initial-manager',action='update',
-                    employee_id='initial-manager',expected_version=1,name='Administrator',role='manager',
-                    model='MBF_S8_V1',embedding=vector(4))
-        response=self.post_manager('change',change)
-        self.assertEqual(response.status_code,200,response.text)
-        admin.refresh_from_db()
-        self.assertTrue(admin.recognition_enabled)
-        self.assertEqual(admin.templates.get(is_active=True).version,1)
-        published=GallerySnapshot.objects.get(pk=response.json()['gallery_revision'])
-        self.assertIn('initial-manager',published.members)
+    def test_local_admin_deletion_reauthenticates_the_same_account_and_preserves_history(self):
+        password = 'Manager-bootstrap-test-secret-734821!'
+        admin = bootstrap_local_admin(password)
+        bootstrap_local_admin(password, 'backup-admin')
+        challenge = self.post_manager('challenge', {'device_id':'test-edge','purpose':'login'}).json()['challenge']
+        grant = self.manager_password_attempt(challenge, password).json()['grant']
+        login = self.post_manager('password-redeem', {'device_id':'test-edge','grant':grant})
+        self.assertEqual(login.status_code, 200, login.text)
+        credentials = {'device_id':'test-edge','session_token':login.json()['session_token']}
+        self.assertFalse(Employee.objects.filter(user=admin.user).exists())
+        roster = self.post_manager('employees', credentials).json()['employees']
+        self.assertNotIn(admin.user.username, [person['username'] for person in roster])
+        challenge = self.post_manager('challenge', dict(credentials, purpose='delete',
+            target_id='worker', target_version=1)).json()['challenge']
+        self.assertEqual(self.manager_password_attempt(challenge, password, username='backup-admin').status_code, 401)
+        grant = self.manager_password_attempt(challenge, password).json()['grant']
+        no_session = self.post_manager('password-redeem', {'device_id':'test-edge', 'grant':grant})
+        self.assertEqual(no_session.status_code, 401, no_session.text)
+        redeemed = self.post_manager('password-redeem', dict(credentials, grant=grant))
+        self.assertEqual(redeemed.status_code, 200, redeemed.text)
+        delete = dict(credentials, operation_id='admin-deletion', action='delete', employee_id='worker',
+                      expected_version=1, confirmed=True, delete_proof=redeemed.json()['delete_proof'])
+        response = self.post_manager('change', delete)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.post_manager('change', delete).json(), response.json())
+        operation = ManagerOperation.objects.get(operation_id='admin-deletion')
+        self.assertEqual(operation.admin_id, admin.pk)
+        self.assertIsNone(operation.manager_id)
+
+    def test_direct_roster_change_advances_generation_and_stale_detection_is_history_only(self):
+        def generation():
+            response = self.api.get('/v2/gallery/generation', headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            return int(response.text)
+
+        before = generation()
+        with psycopg.connect(self.dsn, autocommit=True) as listener:
+            listener.execute('LISTEN attendance_roster_changed')
+            Employee.objects.filter(pk=self.worker.pk).update(name='Updated')
+            change = next(listener.notifies(timeout=1, stop_after=1), None)
+        self.assertIsNotNone(change)
+        self.assertEqual(int(change.payload), generation())
+        self.assertGreater(generation(), before)
+        before = generation()
+        with psycopg.connect(self.dsn) as writer:
+            writer.execute('UPDATE attendance_employee SET is_active=FALSE WHERE id=%s', [self.worker.pk])
+        self.assertGreater(generation(), before)
+        gallery = self.api.get('/v2/gallery', headers=self.headers)
+        self.assertEqual(gallery.status_code, 200, gallery.text)
+        self.assertNotIn('worker', GallerySnapshot.objects.get(pk=gallery.content[8:72].decode()).members)
+        stale = self.metadata(detected_at=timezone.now().isoformat())
+        response = self.send(stale)
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()['attendance_exclusion'], 'inactive_employee')
+        self.assertEqual(self.send(stale).json(), response.json())
+        self.assertTrue(Event.objects.filter(pk=stale['detection_id'], attendance_exclusion='inactive_employee').exists())
+        self.assertFalse(Attendance.objects.exists())
+        self.assertEqual(self.send(self.metadata(detection_id='before-deactivation')).status_code, 201)
+        self.assertEqual(Attendance.objects.get().detection_count, 1)
+
+    def test_committed_sql_delete_notifies_edge_and_rebuilds_gallery(self):
+        employee = Employee.objects.create(employee_id='temporary', name='Temporary')
+        FaceTemplate.objects.create(employee=employee, version=1, embedding=vector(3),
+                                    created_at=timezone.now())
+        def gallery_members():
+            response = self.api.get('/v2/gallery', headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            return GallerySnapshot.objects.get(pk=response.content[8:72].decode()).members
+
+        self.assertIn(employee.employee_id, gallery_members())
+        generation_url = '/v2/gallery/generation'
+        before = int(self.api.get(generation_url, headers=self.headers).text)
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+            with psycopg.connect(self.dsn) as writer:
+                writer.execute('DELETE FROM attendance_employee WHERE id=%s', [self.worker.pk])
+        self.assertEqual(int(self.api.get(generation_url, headers=self.headers).text), before)
+
+        with psycopg.connect(self.dsn, autocommit=True) as listener:
+            listener.execute('LISTEN attendance_roster_changed')
+            with psycopg.connect(self.dsn) as writer:
+                writer.execute('DELETE FROM attendance_facetemplate WHERE employee_id=%s', [employee.pk])
+                writer.execute('DELETE FROM attendance_employee WHERE id=%s', [employee.pk])
+            changes = list(listener.notifies(timeout=2, stop_after=2))
+        self.assertEqual([int(change.payload) for change in changes], [before + 1, before + 2])
+        self.assertEqual(int(self.api.get(generation_url, headers=self.headers).text), before + 2)
+        self.assertNotIn(employee.employee_id, gallery_members())
 
     def test_complete_jpeg_commit_private_image_attendance_and_csv(self):
         response = self.send()
@@ -357,6 +462,18 @@ class PipelineTests(TransactionTestCase):
             response=self.send()
         self.assertEqual(response.status_code,503)
         self.assertNotIn('detection_id',response.json())
+        journal = self.media / 'edge-receipts.jsonl'
+        entry = json.loads(journal.read_text())
+        self.assertEqual(entry['detection_id'], 'test-detection')
+        self.assertEqual(set(entry), {'received_at', *self.metadata()})
+        self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+        with psycopg.connect(self.dsn) as blocker:
+            blocker.execute('SELECT id FROM attendance_employee WHERE id=%s FOR UPDATE', [self.worker.pk])
+            started = monotonic()
+            timed_out = self.send()
+            self.assertLess(monotonic() - started, 8)
+        self.assertEqual(timed_out.status_code, 504)
+        self.assertEqual(timed_out.json()['error']['code'], 'storage_timeout')
         with patch('host.api.detections.store_image',side_effect=OSError('synthetic disk failure')):
             self.assertEqual(self.send().status_code,503)
         self.assertFalse(Event.objects.exists())
@@ -569,7 +686,7 @@ class PipelineTests(TransactionTestCase):
         credentials=self.login_manager()
         response=self.post_manager('employees',credentials)
         self.assertEqual(response.status_code,200)
-        self.assertEqual(len(response.json()['employees']),3)
+        self.assertEqual(len(response.json()['employees']),2)
         self.assertNotIn('embedding',response.text)
         DeviceManagerSession.objects.update(expires_at=timezone.now()-timedelta(seconds=1))
         self.assertEqual(self.post_manager('employees',credentials).status_code,401)
@@ -655,7 +772,7 @@ class PipelineTests(TransactionTestCase):
                                          headers=self.headers).status_code, 401)
             self.assertEqual(custom.post('/v2/manager/password-redeem',
                                          json={'device_id': 'test-edge', 'grant': 'a' * 43},
-                                         headers=self.headers).status_code, 403)
+                                         headers=self.headers).status_code, 401)
             for employee, index in ((self.manager, 4), (self.worker, 5), (self.other, 6)):
                 employee.templates.filter(is_active=True).update(is_active=False)
                 FaceTemplate.objects.create(employee=employee, version=2, model=model, embedding=vector(index),
@@ -707,7 +824,7 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(duplicate.json()['code'], 'duplicate_face')
         update=dict(credentials,operation_id='update-one',action='update',employee_id='new-worker',expected_version=1,
-                    name='Updated Worker',role='manager')
+                    name='Updated Worker',role='employee')
         template = created.templates.values().get()
         self.assertEqual(self.post_manager('change',dict(update,session_token='x'*43)).status_code,401)
         self.assertEqual(self.post_manager('change',dict(update,embedding=vector(4))).status_code,422)
@@ -718,14 +835,30 @@ class PipelineTests(TransactionTestCase):
         self.assertEqual(self.post_manager('change', update).json(), result)
         self.assertFalse(result['cache_applied'])
         member = GallerySnapshot.objects.get(pk=result['gallery_revision']).members['new-worker']
-        self.assertEqual(member, {'name': 'Updated Worker', 'role': 'manager', 'version': 2,
+        self.assertEqual(member, {'name': 'Updated Worker', 'role': 'employee', 'version': 2,
                                   'template_version': template['version']})
         created.refresh_from_db()
-        self.assertEqual((created.version,created.name,created.role),(2,'Updated Worker','manager'))
+        self.assertEqual((created.version,created.name,created.role),(2,'Updated Worker','employee'))
         self.assertEqual(created.templates.values().get(), template)
         self.assertEqual(self.post_manager('change',dict(update,operation_id='stale')).status_code,409)
 
-    def test_delete_requires_confirmation_fresh_same_manager_and_preserves_history(self):
+    def test_confirmed_delete_preserves_history_without_a_second_authentication(self):
+        self.assertEqual(self.send().status_code, 201)
+        credentials = self.login_manager()
+        deletion = dict(credentials, operation_id='one-confirmation', action='delete', employee_id='worker',
+                        expected_version=1, confirmed=True)
+        self.assertEqual(self.post_manager('change', dict(deletion, session_token='x'*43)).status_code, 401)
+        self.assertEqual(self.post_manager('change', dict(deletion, confirmed=False)).status_code, 422)
+        self.assertEqual(self.post_manager('change', dict(deletion, expected_version=2)).status_code, 409)
+        response = self.post_manager('change', deletion)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.post_manager('change', deletion).json(), response.json())
+        self.worker.refresh_from_db()
+        self.assertFalse(self.worker.is_active)
+        self.assertEqual(Event.objects.filter(identity=self.worker).count(), 1)
+        self.assertEqual(Attendance.objects.filter(employee=self.worker).count(), 1)
+
+    def test_legacy_delete_proof_remains_compatible(self):
         self.assertEqual(self.send().status_code,201)
         credentials=self.login_manager()
         deletion=dict(credentials,operation_id='delete-one',action='delete',employee_id='worker',expected_version=1,

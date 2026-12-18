@@ -19,8 +19,12 @@ def _lock_people(actor, target):
     people = {person.pk: person for person in Employee.objects.select_for_update().filter(
         pk__in=sorted({actor.pk, target.pk})).order_by('pk')}
     current = people.get(actor.pk)
-    if current is None or not current.is_active or current.user_id is None or not get_user_model().objects.filter(
-            pk=current.user_id, is_active=True).exists():
+    if current is None or not current.is_active:
+        raise PermissionDenied('Tài khoản hoặc nhân viên không còn hoạt động.')
+    user_id = current.user_id
+    if current.role == Employee.Role.MANAGER:
+        user_id = getattr(getattr(current, 'manager_account', None), 'user_id', None)
+    if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
         raise PermissionDenied('Tài khoản hoặc nhân viên không còn hoạt động.')
     if target.pk not in people:
         raise ValidationError('Nhân viên không tồn tại.')
