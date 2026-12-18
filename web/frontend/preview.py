@@ -209,7 +209,16 @@ def detail_page(request, row, form, status=200):
     audits = request.session.get("audits", {}).get(row["key"], [])
     if row["corrected"] and not audits:
         audits = [{"manager": EMPLOYEES[0]["name"], "reason": "Đã đối chiếu theo yêu cầu hiệu chỉnh mẫu.", "old_in": row["calculated_in"], "old_out": row["calculated_out"], "new_in": row["check_in"], "new_out": row["check_out"], "source": "Duyệt yêu cầu mẫu", "at": "18:10"}]
-    return page(request, "detail.html", {"title": "Chi tiết điểm danh", "section": "attendance", "row": row, "form": form, "audits": audits}, status=status)
+    times = []
+    if row["calculated_in"]:
+        times.append(row["calculated_in"])
+    if row["calculated_out"] and row["calculated_out"] != row["calculated_in"]:
+        times.append(row["calculated_out"])
+    sessions = []
+    for turn, idx in enumerate(range(0, len(times), 2), start=1):
+        out_at = times[idx + 1] if idx + 1 < len(times) else ""
+        sessions.append({"turn": turn, "check_in": times[idx], "check_out": out_at, "open": not out_at, "in_image_url": "", "out_image_url": ""})
+    return page(request, "detail.html", {"title": "Chi tiết điểm danh", "section": "attendance", "row": row, "form": form, "audits": audits, "sessions": sessions}, status=status)
 
 
 def save_edit(request, row, start, end, reason, source):
@@ -289,7 +298,39 @@ def get_correction(request, record_id):
 def correction_page(request, item, form=None, status=200):
     row = get_row(request, item["employee_id"], item["work_date"])
     form = form or DecisionForm(initial={"action": "approve", "approved_in": item["proposed_in"], "approved_out": item["proposed_out"], "decision_reason": item["reason"], "expected_version": row["version"]})
-    return page(request, "correction_detail.html", {"title": "Xử lý yêu cầu hiệu chỉnh", "section": "corrections", "item": dict(item, employee=employee(item["employee_id"]), date=date.fromisoformat(item["work_date"])), "row": row, "form": form}, status=status)
+    times = []
+    if row["calculated_in"]:
+        times.append(row["calculated_in"])
+    if row["calculated_out"] and row["calculated_out"] != row["calculated_in"]:
+        times.append(row["calculated_out"])
+    detections = []
+    for index, at in enumerate(times):
+        tag = "Ghi nhận duy nhất" if len(times) == 1 else ("Giờ vào đầu tiên" if index == 0 else "Ghi nhận cuối")
+        detections.append({
+            "id": index + 1,
+            "detection_id": f'cam01-{row["date_iso"].replace("-", "")}-{row["employee"]["id"]}-{at.replace(":", "")}',
+            "at": at,
+            "device_id": "cam01",
+            "score": "0.9100",
+            "tag": tag,
+            "image_status": "preview",
+            "image_url": reverse("detection_image", args=[index + 1]),
+        })
+    sessions = []
+    for turn, idx in enumerate(range(0, len(detections), 2), start=1):
+        in_scan = detections[idx]
+        out_scan = detections[idx + 1] if idx + 1 < len(detections) else None
+        sessions.append({
+            "turn": turn,
+            "check_in": in_scan["at"],
+            "check_out": out_scan["at"] if out_scan else "",
+            "duration": "",
+            "open": out_scan is None,
+            "in_scan": in_scan,
+            "out_scan": out_scan,
+            "is_requested": turn == 1,
+        })
+    return page(request, "correction_detail.html", {"title": "Xử lý yêu cầu hiệu chỉnh", "section": "corrections", "item": dict(item, employee=employee(item["employee_id"]), date=date.fromisoformat(item["work_date"])), "row": row, "form": form, "detections": detections, "sessions": sessions}, status=status)
 
 
 @require_actor(manager=True)

@@ -21,6 +21,8 @@ class FrontendPreviewTests(SimpleTestCase):
                 self.assertNotContains(response, '–')
 
     def test_employee_has_no_manager_data(self):
+        manager_page = self.client.get('/manager/attendance/')
+        self.assertNotContains(manager_page, 'aria-label="Cá nhân"')
         self.client.post('/login/', {'username': 'employee', 'password': 'demo-attendance'})
         for route in ['/manager/', '/manager/attendance/', '/manager/corrections/', '/manager/detections/',
                 '/manager/attendance/export.csv', '/manager/corrections/1/', '/manager/detections/1/image/']:
@@ -63,6 +65,8 @@ class FrontendPreviewTests(SimpleTestCase):
 
     def test_approve_updates_only_preview_and_prevents_double_decision(self):
         response = self.client.get('/manager/corrections/1/')
+        self.assertContains(response, 'Ảnh điểm danh trong ngày')
+        self.assertTrue(response.context['detections'])
         version = response.context['row']['version']
         data = {'action': 'approve', 'approved_in': '08:20', 'approved_out': '17:45', 'decision_reason': 'Đã đối chiếu mẫu.', 'expected_version': version}
         self.assertEqual(self.client.post('/manager/corrections/1/decision/', data).status_code, 302)
@@ -85,6 +89,7 @@ class FrontendPreviewTests(SimpleTestCase):
         data = {'effective_in': '08:00', 'effective_out': '17:50', 'reason': '<script>alert(1)</script>', 'expected_version': row['version']}
         self.assertEqual(self.client.post(url + 'edit/', data).status_code, 302)
         response = self.client.get(url)
+        self.assertContains(response, 'Chi tiết lượt vào / ra trong ngày')
         self.assertContains(response, '&lt;script&gt;')
         self.assertEqual(response.context['row']['check_in'], '08:00:00')
         self.assertEqual(self.client.post(url + 'edit/', data).status_code, 409)

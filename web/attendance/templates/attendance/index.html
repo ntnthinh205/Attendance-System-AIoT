@@ -40,12 +40,13 @@
       </details></td>
     </tr>{% endfor %}</tbody>
   {% else %}
-    <thead role="rowgroup"><tr role="row">{% if manager_view %}<th>Nhân viên</th>{% endif %}<th>Ngày công</th><th>Giờ vào</th><th>Giờ ra ước tính</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+    <thead role="rowgroup"><tr role="row">{% if manager_view %}<th>Nhân viên</th>{% endif %}<th>Ngày công</th><th>Giờ vào</th><th>Giờ ra ước tính</th><th>Số giờ làm</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
     <tbody role="rowgroup">{% for row in page_obj %}<tr role="row">
       {% if manager_view %}<td role="cell" class="wide"><strong>{{ row.employee.name }}</strong><span class="cell-note">{{ row.employee.id }}</span></td>{% endif %}
       <td role="cell" class="wide"><strong>{{ row.date|date:'d/m/Y' }}</strong>{% if row.partial_activity %}<span class="cell-note">Ngày bắt đầu hoặc kết thúc hoạt động</span>{% endif %}</td>
       <td role="cell" data-label="Giờ vào">{{ row.check_in|default:'—' }}</td>
       <td role="cell" data-label="Giờ ra ước tính">{{ row.check_out|default:'—' }}{% if row.single %}<span class="cell-note">Một lần ghi nhận</span>{% endif %}</td>
+      <td role="cell" data-label="Số giờ làm">{{ row.work_hours|default:'-' }}{% if row.has_open_turn and row.completed_turns %}<span class="cell-note">Chưa tính lượt cuối</span>{% endif %}</td>
       <td role="cell" class="wide">{% include 'frontend/components/statuses.html' %}{% if row.corrected %}<span class="cell-note">Đã hiệu chỉnh</span>{% endif %}</td>
       <td role="cell" class="wide">{% if manager_view %}<a class="text-button" href="{{ row.detail_url }}">Chi tiết</a>{% else %}<a class="text-button" href="{% url 'correction_new' %}?date={{ row.date_iso }}">Đề nghị sửa</a>{% endif %}</td>
     </tr>{% endfor %}</tbody>

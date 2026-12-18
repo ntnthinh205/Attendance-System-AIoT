@@ -796,3 +796,37 @@ class PipelineTests(TransactionTestCase):
         FaceTemplate.objects.filter(employee=self.other).update(is_active=False)
         self.assertEqual(self.api.get('/v2/gallery',headers=self.headers).status_code,503)
         self.assertEqual(GallerySnapshot.objects.count(),1)
+
+    def test_correction_detail_displays_requester_detection_images_and_respects_scope_and_retention(self):
+        self.assertEqual(self.send(self.metadata(detection_id='worker-in', detected_at=self.start.isoformat())).status_code, 201)
+        self.assertEqual(self.send(self.metadata(detection_id='worker-out', detected_at=self.end.isoformat())).status_code, 201)
+        self.assertEqual(self.send(self.metadata(detection_id='other-in', employee_id='other', detected_at=self.start.isoformat())).status_code, 201)
+        prev_day = self.day - timedelta(days=1)
+        prev_time = datetime.combine(prev_day, time(9, 0), LOCAL_TZ)
+        self.assertEqual(self.send(self.metadata(detection_id='worker-prev', detected_at=prev_time.isoformat())).status_code, 201)
+
+        proposal = submit_correction(self.worker, self.day, self.start, self.end, 'Check capture photos')
+        response = self.client.get(f'/manager/corrections/{proposal.pk}/')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Ảnh điểm danh trong ngày')
+        self.assertContains(response, '<img src="/manager/detections/worker-in/image/"')
+        self.assertContains(response, '<img src="/manager/detections/worker-out/image/"')
+        self.assertNotContains(response, 'other-in')
+        self.assertNotContains(response, 'worker-prev')
+        self.assertEqual(self.client.get('/manager/detections/worker-in/image/').status_code, 200)
+
+        employee_client = Client()
+        employee_client.force_login(self.worker.user)
+        self.assertEqual(employee_client.get(f'/manager/corrections/{proposal.pk}/').status_code, 403)
+        self.assertEqual(employee_client.get('/manager/detections/worker-in/image/').status_code, 403)
+
+        Event.objects.filter(pk='worker-out').update(image_expires_at=timezone.now() - timedelta(seconds=1))
+        refreshed = self.client.get(f'/manager/corrections/{proposal.pk}/')
+        self.assertContains(refreshed, '<img src="/manager/detections/worker-in/image/"')
+        self.assertNotContains(refreshed, '<img src="/manager/detections/worker-out/image/"')
+        self.assertContains(refreshed, 'Ảnh đã hết hạn lưu trữ 30 ngày.')
+
+        empty_proposal = submit_correction(self.other, prev_day, prev_time, prev_time + timedelta(hours=8), 'No scan captured')
+        empty_response = self.client.get(f'/manager/corrections/{empty_proposal.pk}/')
+        self.assertEqual(empty_response.status_code, 200)
+        self.assertContains(empty_response, 'Chưa có ảnh điểm danh')
