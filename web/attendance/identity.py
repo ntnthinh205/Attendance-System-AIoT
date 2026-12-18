@@ -10,7 +10,7 @@ from django.utils import timezone
 from host.gallery.database import FaceDatabase
 from host.gallery.snapshot import gallery
 
-from .models import Employee, EmployeeActivity, FaceTemplate
+from .models import Employee, EmployeeActivity, FaceTemplate, LocalAdmin
 
 
 def lock_roster():
@@ -64,6 +64,13 @@ def bootstrap_manager(employee_id, username, *, password=None):
     User = get_user_model()
     if password is None:
         user = User.objects.select_for_update().get(username=username, is_active=True)
+        manager = LocalAdmin.objects.filter(user=user).first()
+        if manager:
+            if manager.legacy_employee_id == employee.pk:
+                return employee
+            if manager.legacy_employee_id is not None:
+                raise ValueError('Manager account is already configured for a different identity')
+            raise ValueError('Choose an Employee account for the Manager role')
     else:
         if Employee.objects.filter(role=Employee.Role.MANAGER).exists():
             raise ValueError('Initial Manager already configured; refusing to create another bootstrap account')
@@ -75,15 +82,14 @@ def bootstrap_manager(employee_id, username, *, password=None):
         validate_password(password, user=user)
         user.set_password(password)
         user.save()
-    if employee.role == Employee.Role.MANAGER and employee.user_id == user.pk:
-        return employee
     if Employee.objects.filter(role=Employee.Role.MANAGER).exists():
         raise ValueError('Initial Manager already configured; operational role changes require local Manager Mode')
     if employee.user_id not in (None, user.pk) or Employee.objects.filter(user=user).exclude(pk=employee.pk).exists():
         raise ValueError('Account or Employee is already linked to another identity')
     if not employee.templates.filter(is_active=True).exists():
         raise ValueError('Initial Manager requires an already enrolled active face template')
-    employee.user = user
+    LocalAdmin.objects.create(user=user, legacy_employee=employee)
+    employee.user = None
     employee.role = Employee.Role.MANAGER
     employee.version += 1
     employee.save(update_fields=['user', 'role', 'version'])
@@ -91,25 +97,18 @@ def bootstrap_manager(employee_id, username, *, password=None):
 
 
 @transaction.atomic
-def bootstrap_local_admin(password):
-    """Provision the one break-glass local Manager account before face enrollment."""
+def bootstrap_local_admin(password, username='admin'):
+    """Provision a password-only local admin without an Employee identity."""
     lock_roster()
-    username, employee_id, name = 'admin', 'initial-manager', 'Administrator'
     User = get_user_model()
+    if re.fullmatch(r'[A-Za-z0-9@.+_-]{1,150}', username) is None:
+        raise ValueError('Username must contain 1–150 ASCII letters, digits or @.+_-')
     if User.objects.filter(username=username).exists():
-        raise ValueError('The admin username already exists; refusing to replace the account')
-    if Employee.objects.filter(employee_id=employee_id).exists():
-        raise ValueError('The initial-manager employee ID already exists; refusing to replace it')
-    if Employee.objects.filter(is_active=True, recognition_enabled=False).exists():
-        raise ValueError('An un-enrolled Manager account already exists')
+        raise ValueError('Username already exists; choose a username reserved for local administration')
     if not isinstance(password, str) or not password:
         raise ValueError('Password is required')
     user = User(username=username, is_active=True, is_staff=False, is_superuser=False)
     validate_password(password, user=user)
     user.set_password(password)
     user.save()
-    now = timezone.now()
-    employee = Employee.objects.create(employee_id=employee_id, name=name, role=Employee.Role.MANAGER,
-                                       user=user, recognition_enabled=False)
-    EmployeeActivity.objects.create(employee=employee, valid_from=now)
-    return employee
+    return LocalAdmin.objects.create(user=user)

@@ -29,12 +29,24 @@ class QualityTests(unittest.TestCase):
                 template_version=1,embedding=[1.]+[0.]*511)])
             snapshot = folder/'gallery_snapshot.bin'
             snapshot.write_bytes(binary)
-            (folder/'config.json').write_text(json.dumps({'server_url':'https://localhost:8766'}))
+            config = folder/'config.json'
+            config.write_text(json.dumps({'server_url':'https://localhost:8766'}))
             command=[sys.executable,str(ROOT/'tools/prepare_hybrid.py'),'--snapshot',str(snapshot),'--config',str(folder/'config.json'),'--quality',str(path),'--output',str(folder/'generated')]
             path.write_text(json.dumps(quality))
             result=subprocess.run(command,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertTrue((folder/'generated/face_quality_settings.h').exists())
+            settings = folder/'generated/edge_settings.h'
+            self.assertIn('EDGE_DEVICE_NAME = "ESP32-S3"', settings.read_text())
+            config.write_text(json.dumps({'server_url':'https://localhost:8766', 'device_name':'Cửa chính'}))
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('EDGE_DEVICE_NAME = "Cửa chính"', settings.read_text())
+            config.write_text(json.dumps({'server_url':'https://localhost:8766', 'device_name':'\n'}))
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('device_name', result.stderr)
+            config.write_text(json.dumps({'server_url':'https://localhost:8766'}))
             quality['max_roll_degrees']=-1
             path.write_text(json.dumps(quality))
             result=subprocess.run(command,capture_output=True,text=True)

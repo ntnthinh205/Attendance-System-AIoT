@@ -35,4 +35,14 @@ int main() {
     assert(queue.front()->created_us==500 && queue.front()->pending_ahead==19);
     assert(*queue.metadata()=='z' && *queue.image()==42);
     assert(queue.acknowledge("wrapped") && !queue.front() && !queue.size());
+
+    assert(queue.push("rejected","a",1,jpeg.data(),1,501,0));
+    queue.defer_head(1000);
+    assert(!queue.select_due(999));
+    assert(queue.push("later","b",1,jpeg.data(),1,502,1));
+    assert(queue.select_due(999) && std::string(queue.front()->id)=="later");
+    assert(!queue.acknowledge("rejected") && *queue.metadata()=='b');
+    assert(queue.acknowledge("later") && queue.size()==1);
+    assert(queue.select_due(1000) && std::string(queue.front()->id)=="rejected");
+    assert(*queue.metadata()=='a' && *queue.image()==42 && queue.acknowledge("rejected"));
 }

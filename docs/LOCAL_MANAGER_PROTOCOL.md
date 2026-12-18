@@ -8,16 +8,20 @@ The browser password endpoint is the exception: it requires a live, one-use
 device challenge and exact local-origin match, and accepts no Edge bearer token.
 Never expose the bearer credential, face vectors or server session tokens to the
 Edge browser endpoint or logs. The explicitly authorized account-password alternative is described in
-[SRS amendment A1](REQUIREMENTS_AMENDMENTS.md).
+[SRS amendments A1 and A5](REQUIREMENTS_AMENDMENTS.md).
 
 1. `POST /v2/manager/challenge`: `device_id`, `purpose: login`. The Edge must pause
    attendance before authentication. Server returns a random 120-second challenge
-   bound to the Edge's local IP origin.
-2. The page shows face authentication by default. Opening the local device
-   page with `?debug=1` also shows the account form during authentication
-   or reauthentication. This flag controls form visibility for U007/F03.
-   Manager authorization and face verification under N16 are separate checks.
-   - **Face:** capture and match a fresh, valid face against the complete canonical
+   bound to the Edge's local IP origin or to `http://127.0.0.1:<viewer-port>`
+   when an authenticated Edge request supplies the validated viewer port.
+2. The Edge serves attendance at `/` and operational controls at `/admin`.
+   The admin page lists the configured Edge first. Selecting its name and ID
+   opens sign-in or the employee roster for the current session. The admin
+   page uses a dedicated manager account for sign-in. Signing out resumes attendance and keeps the admin page
+   open. The Add Employee form shows the device camera and alignment guide before
+   and during face capture. The preview closes once the device accepts a face
+   or the operator leaves the form.
+   - **Compatible face-authentication API:** capture and match a fresh, valid face against the complete canonical
      cache. Only an Edge Manager result may call `/v2/manager/authenticate`, with
      the challenge, `employee_id`, versions and `gallery_revision`. The Server
      validates current authority and snapshot versions, consumes the challenge,
@@ -25,24 +29,16 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    - **Account:** the browser posts username/password directly to
      `/v2/manager/password-authenticate` over verified HTTPS. The API allows the
      exact local origin tied to the live device challenge, validates an active
-     linked Manager account using the stored password hash, and returns a
+     independent LocalAdmin account using the stored password hash, and returns a
      single-use grant (never a session token). The browser passes that grant to
      the Edge, which redeems it at `/v2/manager/password-redeem` using its device
      bearer credential. Passwords and session tokens never pass through the
      Edge's local HTTP command endpoint. Five failed attempts lock password login
-     for five minutes; face login remains available.
-   When using the localhost console, its preview subscribes to
-   the viewer's existing `/stream` MJPEG endpoint. The viewer keeps one exclusive
-   USB serial reader and shares its latest JPEG frames among preview clients; the
-   Manager page does not open another serial connection or poll the ESP32 for
-   snapshots. The page opened directly by device IP uses its own LAN preview.
-3. `/v2/manager/employees` accepts `device_id`, `session_token` and returns active
-   names, domain roles, recognition-enabled state, versions and usernames, without
-   biometric data. A password-provisioned Manager with `recognition_enabled=false`
-   appears in this roster but is excluded from attendance/gallery until its owner
-   captures a face using the local **Register face** workflow. Successful
-   explicit operations extend idle expiry to 10 minutes per authorized amendment A3; browser status polling
-   must not extend it. Firmware must enforce the same idle timeout independently.
+     for five minutes.
+3. `/v2/manager/employees` accepts `device_id` and `session_token` and returns
+   the active employee roster without biometric data. Local admins are independent
+   of that roster. Successful explicit operations extend idle expiry to the
+   configured limit. Browser status polling never extends it.
    The firmware holds the mode lock through each frame's local attendance
    decision, including queue insertion. Frames captured at or before a return
    to Attendance Mode remain ineligible. Network requests run outside that lock.
@@ -61,8 +57,7 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    `name`, `role`, `model: MBF_S8_V1`, a newly captured normalized 512-value
    `embedding`, `username` and `password`. Under amendment A4, updating an
    enrolled employee requires the current version, name and role. Send the
-   profile update without `model` or `embedding`. First-time registration for
-   the provisional Manager uses `update` with both fields. The server rejects
+   profile update without `model` or `embedding`. The server rejects
    a new template on an enrolled profile and accepts exact retries of already
    committed operations. Deploy the API before using the new firmware editor.
    Related passwords are changed by their owner through the authenticated website.
@@ -73,13 +68,13 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    HTTP 409 and 422 responses can include a fixed `code` for enrollment conflicts
    and field validation. Firmware displays local messages for recognized codes
    and falls back to the HTTP status category for older API responses.
-5. Delete requires an explicit confirmation, then a new `purpose: delete`
-   challenge including the session, `target_id` and `target_version`. A failed
-   request returns to the roster, or to attendance if the server rejects the
-   session. The same Manager reauthenticates by face or account/password.
-   Authentication returns a short-lived `delete_proof`. Change with `action: delete`, `confirmed: true`, that proof and
-   the exact target/version. The proof is consumed in the transaction. Employee,
-   template and related account deactivate; history stays intact.
+5. Delete requires an active device-bound session and confirmation of the exact
+   employee ID and version. The admin page sends `action: delete` and
+   `confirmed: true` after one confirmation. The server deactivates the employee,
+   template and related employee account in one transaction, preserving history.
+   Older clients may still send a valid proof obtained using the earlier
+   reauthentication flow. Manager accounts and historical Manager identities are
+   excluded from the employee roster and protected from employee mutations.
 6. A successful change returns `status: committed`, `gallery_revision`, and
    `cache_applied: false`. The Edge must fetch `/v2/gallery`, verify its complete
    checksum/model/versions, commit the cache and compare the applied revision
@@ -87,6 +82,18 @@ Edge browser endpoint or logs. The explicitly authorized account-password altern
    are separate results. Retry uncertain changes with the same ID and content;
    an identical committed operation returns its original result without applying
    again. The fingerprint is keyed and stored without passwords or vectors.
+   PostgreSQL emits `attendance_roster_changed` on committed Employee or Face
+   Template writes. The Edge polls the authenticated `/v2/gallery/generation`
+   every three seconds when requests respond normally. The generation survives
+   missed notifications and restarts. The Edge remembers the generation after
+   verifying and applying its corresponding gallery fetch. Periodic full refresh
+   also supports older APIs and deployment configuration changes.
+   The configured single Edge receives all roster changes, including a
+   permitted direct SQL `DELETE` or an `is_active = FALSE` update. A rolled-back
+   transaction publishes neither a notification nor a new generation.
+   The admin page displays the Edge-reported ID and its configured display
+   name during U002 add, edit and delete. Delete confirmation names the
+   selected employee and destination device before confirmation.
 7. `/v2/manager/logout` invalidates the session and outstanding challenges/proofs.
    Expiry/logout must restore attendance on the Edge; enrollment/authentication
    frames must never become attendance detections after a mode transition.
@@ -113,36 +120,25 @@ The initial Manager uses the explicit deployment bootstrap command and a named
 existing account. No role is inferred from Django staff/superuser flags. These
 screens and server flows have automated coverage. On the physical device, verify expired/failed
 sessions, invalid origins/hosts, mode transitions with queued frames, rejected and
-uncertain changes, delete reauthentication and gallery-application failures before
+uncertain changes, deactivation confirmation and gallery-application failures before
 operational use. The local HTTP interface is LAN-only; Edge–Server and attendance
 Web HTTPS deployment remains a separate requirement.
 
-The LAN screen shows one task at a time on small displays. The browser-local
-`POST /manager` response includes `change_committed: true` only when that request
-confirms a server commit. The UI uses this action-scoped signal to close an edit
-or delete screen. `committed_revision` and `cache_applied` still describe snapshot
-state. Browser polling and the server API contracts are unchanged. The USB
-camera screen links to the device's LAN control page in the same tab. Opening
-the device IP directly shows the same-origin live preview and attendance feedback
-without the USB viewer. `GET /preview` requires the device-page cookie, the literal
-device host, and `X-Local-Control: 1`. It serves one recent JPEG on demand; preview
-frames are neither persisted nor served from detection history. Preview requests
-do not renew Manager sessions or affect attendance.
-The default USB command opens `http://127.0.0.1:8765/` for both modes and uses
-the viewer’s latest-frame MJPEG stream. Its loopback-only relay forwards status
-and Manager requests to the private address from fresh USB telemetry. The relay
-checks the literal local Host, the control header, and same-origin mutations.
-Only an explicit Manager start obtains a board-issued, browser-scoped cookie.
-In Attendance Mode, fresh USB telemetry supplies recognition, saved check-ins
-and the sync queue when the LAN link is unavailable. Manager commands still
-require the LAN connection and the existing board authorization.
-The relay requests the cookie with `HEAD /` and `X-Local-Control: 1`, avoiding
-a full page download. Older firmware falls back to `GET /`. If the Manager
-start response is lost after the board issues the cookie, status polling can
-recover the same session without resending the command.
-The relay never authorizes a Manager itself or replays mutations. The password
-debug form remains available only on the direct device page. For existing device links, `?from=camera`
-still returns to USB diagnostics after exit; `?from=usb` stays on the device.
+The browser-local `POST /admin` response sets `change_committed: true` for the
+request that confirms a server commit. `committed_revision` and `cache_applied`
+describe the snapshot state. `GET /preview` requires the device-page cookie,
+the literal device host and `X-Local-Control: 1`. It serves a recent on-demand
+JPEG. Enrollment requests add `X-Enrollment-Preview: 1` to restrict access to
+Manager and enrollment modes. The USB viewer serves attendance at
+`http://127.0.0.1:8765/` and an admin
+page at `http://127.0.0.1:8765/admin`. Its loopback-only relay accepts same-origin
+commands at `POST /admin` and reads status at `GET /admin/status`.
+`GET /admin/preview` relays the enrollment JPEG using the same session. The relay
+obtains a cookie with `HEAD /admin` on the Edge only when the operator starts
+a session. The Edge holds the server session and performs face capture. Password
+login uses the configured HTTPS API directly from the browser, with the exact
+viewer origin tied to the device-authenticated challenge. The viewer limits that
+request to the HTTPS origin in its local `edge_config.json`.
 
 The optional [USB Manager demo](SETUP.md#thu-che-do-quan-ly) runs on loopback
 and simulates the browser workflow using camera telemetry and tab-local sample

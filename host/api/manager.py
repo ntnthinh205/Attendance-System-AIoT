@@ -55,12 +55,26 @@ def session_row(connection, device_id):
                               [device_id]).fetchone()
 
 
+def active_admin(connection, *, admin_id=None, username=None):
+    return connection.execute('''SELECT u.id, u.username, u.password
+        FROM attendance_manager a JOIN auth_user u ON u.id=a.user_id
+        LEFT JOIN attendance_employee legacy ON legacy.id=a.legacy_employee_id
+        WHERE u.is_active AND NOT u.is_staff AND NOT u.is_superuser
+          AND NOT EXISTS (SELECT 1 FROM attendance_employee e WHERE e.user_id=u.id)
+          AND (a.legacy_employee_id IS NULL OR (legacy.is_active AND legacy.role='manager'))
+          AND (u.id=%s OR u.username=%s) FOR UPDATE OF u''', [admin_id, username]).fetchone()
+
+
 def authorize_session(connection, row, token, now, *, model=LEGACY_MODEL):
     if not row or row['auth_model'] != model or not token or not row['token_hash'] or row['expires_at'] <= now or not secrets.compare_digest(
             row['token_hash'], digest(token)):
         raise HTTPException(401, 'Manager session missing or expired; authenticate at the Edge')
+    if row['admin_id'] is not None:
+        if not active_admin(connection, admin_id=row['admin_id']):
+            raise HTTPException(403, 'Local admin authority is no longer active')
+        return
     manager = connection.execute('''SELECT e.* FROM attendance_employee e
-        JOIN auth_user u ON u.id=e.user_id
+        JOIN attendance_manager a ON a.legacy_employee_id=e.id JOIN auth_user u ON u.id=a.user_id
         WHERE e.id=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
                                  [row['manager_id']]).fetchone()
     if not manager:
@@ -79,7 +93,7 @@ def challenge(data, database_url, expected_device, challenge_origin, *, model=LE
         row = session_row(connection, data.device_id)
         if data.purpose == 'delete':
             authorize_session(connection, row, data.session_token, now, model=model)
-            target = connection.execute('SELECT version FROM attendance_employee WHERE employee_id=%s AND is_active',
+            target = connection.execute("SELECT version FROM attendance_employee WHERE employee_id=%s AND is_active AND role='employee'",
                                         [data.target_id]).fetchone()
             if not target or target['version'] != data.target_version:
                 raise HTTPException(409, 'Deletion target changed; refresh before confirming')
@@ -95,7 +109,8 @@ def challenge(data, database_url, expected_device, challenge_origin, *, model=LE
             target_id=EXCLUDED.target_id, target_version=EXCLUDED.target_version, delete_proof_hash='',
             challenge_origin=EXCLUDED.challenge_origin,password_grant_hash='',password_grant_expires=NULL,
             token_hash=CASE WHEN EXCLUDED.purpose='login' THEN '' ELSE attendance_devicemanagersession.token_hash END,
-            manager_id=CASE WHEN EXCLUDED.purpose='login' THEN NULL ELSE attendance_devicemanagersession.manager_id END''',
+            manager_id=CASE WHEN EXCLUDED.purpose='login' THEN NULL ELSE attendance_devicemanagersession.manager_id END,
+            admin_id=CASE WHEN EXCLUDED.purpose='login' THEN NULL ELSE attendance_devicemanagersession.admin_id END''',
             [data.device_id, now, digest(nonce), now + timedelta(seconds=120), data.purpose,
              data.target_id or '', data.target_version or 0, challenge_origin])
     return {'challenge': nonce, 'expires_in': 120, 'purpose': data.purpose}
@@ -110,13 +125,13 @@ def authenticate(data, database_url, expected_device, *, model=LEGACY_MODEL):
             raise HTTPException(401, 'Face challenge expired or already used')
         if row['purpose'] == 'delete':
             current = authorize_session(connection, row, data.session_token, now, model=model)
-            if current['employee_id'] != data.employee_id:
+            if not current or current['employee_id'] != data.employee_id:
                 raise HTTPException(403, 'The same Manager must reauthenticate for deletion')
         elif row['purpose'] != 'login' or data.session_token is not None:
             raise HTTPException(401, 'Invalid authentication purpose')
         manager = connection.execute('''SELECT e.id, e.version, t.version AS template_version
             FROM attendance_employee e JOIN attendance_facetemplate t ON t.employee_id=e.id AND t.is_active
-            JOIN auth_user u ON u.id=e.user_id
+            JOIN attendance_manager a ON a.legacy_employee_id=e.id JOIN auth_user u ON u.id=a.user_id
             WHERE e.employee_id=%s AND t.model=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
                                      [data.employee_id, model]).fetchone()
         snapshot = connection.execute('SELECT members FROM attendance_gallerysnapshot WHERE revision=%s',
@@ -153,7 +168,7 @@ def password_origin_allowed(database_url, device_id, origin):
         return False
 
 
-def authenticate_password(data, database_url, expected_device, origin):
+def authenticate_password(data, database_url, expected_device, origin, *, model=LEGACY_MODEL):
     """Verify the Manager account over browser HTTPS and return a one-use Edge grant."""
     result = None
     status = None
@@ -170,20 +185,17 @@ def authenticate_password(data, database_url, expected_device, origin):
                                [data.device_id])
             status = 429
         else:
-            current = None
-            if row['purpose'] == 'delete':
-                current = authorize_session(connection, row, data.session_token, now)
-            account = connection.execute('''SELECT e.id,e.employee_id,u.password
-                FROM attendance_employee e JOIN auth_user u ON u.id=e.user_id
-                WHERE u.username=%s AND u.is_active AND e.is_active AND e.role='manager' FOR UPDATE OF e''',
-                                         [data.username]).fetchone()
+            deleting = row['purpose'] == 'delete'
+            if deleting and (row['auth_model'] != model or not row['token_hash'] or row['expires_at'] <= now):
+                raise HTTPException(401, 'Manager session missing or expired; authenticate again')
+            account = active_admin(connection, username=data.username)
             valid_password = False
             if account:
                 try:
                     valid_password = PBKDF2PasswordHasher().verify(data.password, account['password'])
                 except (TypeError, ValueError):
                     valid_password = False
-            if not account or not valid_password or (current and current['id'] != account['id']):
+            if not account or not valid_password or (deleting and row['admin_id'] != account['id']):
                 failures = min(255, row['password_failures'] + 1)
                 locked_until = now + timedelta(minutes=5) if failures >= 5 else None
                 connection.execute('''UPDATE attendance_devicemanagersession
@@ -193,7 +205,7 @@ def authenticate_password(data, database_url, expected_device, origin):
                 status = 429 if failures >= 5 else 401
             else:
                 grant = secrets.token_urlsafe(32)
-                connection.execute('''UPDATE attendance_devicemanagersession SET manager_id=%s,
+                connection.execute('''UPDATE attendance_devicemanagersession SET admin_id=%s,
                     challenge_hash='',password_grant_hash=%s,password_grant_expires=%s,
                     password_failures=0,password_locked_until=NULL WHERE device_id=%s''',
                     [account['id'], digest(grant), now + timedelta(seconds=30), data.device_id])
@@ -205,7 +217,8 @@ def authenticate_password(data, database_url, expected_device, origin):
     return result
 
 
-def redeem_password_grant(data, database_url, expected_device):
+def redeem_password_grant(data, database_url, expected_device, *, model=LEGACY_MODEL):
+    idle_seconds = MANAGER_SESSION_IDLE_SECONDS if model == LEGACY_MODEL else CUSTOM_MANAGER_SESSION_IDLE_SECONDS
     with transaction(database_url, data.device_id, expected_device) as (connection, now):
         row = session_row(connection, data.device_id)
         if not row or not row['password_grant_hash'] or not row['password_grant_expires'] or \
@@ -213,25 +226,21 @@ def redeem_password_grant(data, database_url, expected_device):
                     row['password_grant_hash'], digest(data.grant)):
             raise HTTPException(401, 'Manager password grant expired or already used')
         deleting = row['purpose'] == 'delete'
-        if deleting and (row['auth_model'] != LEGACY_MODEL or not row['token_hash'] or row['expires_at'] <= now):
-            raise HTTPException(401, 'Manager session missing or expired; authenticate again')
-        manager = connection.execute(
-            '''SELECT e.id,e.employee_id FROM attendance_employee e JOIN auth_user u ON u.id=e.user_id
-               WHERE e.id=%s AND e.is_active AND e.role='manager' AND u.is_active FOR UPDATE OF e''',
-            [row['manager_id']]).fetchone()
-        if not manager:
+        if deleting:
+            authorize_session(connection, row, data.session_token, now, model=model)
+        if not active_admin(connection, admin_id=row['admin_id']):
             raise HTTPException(403, 'Manager authority is no longer active')
         token = secrets.token_urlsafe(32)
         connection.execute('''UPDATE attendance_devicemanagersession SET
             token_hash=%s,expires_at=%s,delete_proof_hash=%s,password_grant_hash='',password_grant_expires=NULL,
             auth_model=%s
             WHERE device_id=%s''', [row['token_hash'] if deleting else digest(token),
-                                   now + timedelta(seconds=MANAGER_SESSION_IDLE_SECONDS),
-                                   digest(token) if deleting else '', LEGACY_MODEL, data.device_id])
+                                   now + timedelta(seconds=idle_seconds),
+                                   digest(token) if deleting else '', model, data.device_id])
     return {'delete_proof' if deleting else 'session_token': token,
             'expires_in': max(0, int((row['challenge_expires_at'] - now).total_seconds()))
-                if deleting else MANAGER_SESSION_IDLE_SECONDS,
-            'manager_id': manager['employee_id']}
+                if deleting else idle_seconds,
+            'auth_method': 'password'}
 
 
 def employees(data, database_url, expected_device, *, model=LEGACY_MODEL):
@@ -239,7 +248,7 @@ def employees(data, database_url, expected_device, *, model=LEGACY_MODEL):
         authorize_session(connection, session_row(connection, data.device_id), data.session_token, now, model=model)
         people = connection.execute('''SELECT e.employee_id,e.name,e.role,e.version,e.recognition_enabled,u.username
             FROM attendance_employee e LEFT JOIN auth_user u ON u.id=e.user_id
-            WHERE e.is_active ORDER BY e.employee_id''').fetchall()
+            WHERE e.is_active AND e.role='employee' ORDER BY e.employee_id''').fetchall()
         touch(connection, data.device_id, now, model=model)
     return {'employees': people}
 
@@ -267,11 +276,12 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
         # Match the attendance/correction writers' ascending Employee lock order.
         connection.execute('''SELECT id FROM attendance_employee WHERE id=%s OR employee_id=%s
             ORDER BY id FOR UPDATE''', [session['manager_id'] if session else None, data.employee_id]).fetchall()
-        manager = authorize_session(connection, session, data.session_token, now, model=model)
+        authorize_session(connection, session, data.session_token, now, model=model)
         previous = connection.execute('SELECT * FROM attendance_manageroperation WHERE operation_id=%s',
                                       [data.operation_id]).fetchone()
         if previous:
-            if previous['device_id'] != data.device_id or previous['manager_id'] != manager['id'] or not secrets.compare_digest(
+            if (previous['device_id'], previous['manager_id'], previous['admin_id']) != (
+                    data.device_id, session['manager_id'], session['admin_id']) or not secrets.compare_digest(
                     previous['content_hash'], content_hash):
                 raise HTTPException(409, 'Operation ID already committed with different content or authority')
             touch(connection, data.device_id, now, model=model)
@@ -285,35 +295,22 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
                 WHERE is_active AND recognition_enabled''').fetchone()['count']
             if count >= 50:
                 raise EnrollmentConflict('gallery_full', 'The active gallery is limited to 50 employees')
-        elif not target or not target['is_active'] or target['version'] != data.expected_version:
+        elif not target or not target['is_active'] or target['role'] != 'employee' or target['version'] != data.expected_version:
             raise HTTPException(409, 'Employee changed; refresh before retrying')
-        if target and target['id'] == manager['id'] and (data.action == 'delete' or data.role != 'manager'):
-            raise HTTPException(409, 'A Manager cannot delete or demote their own active session identity')
-        if target and target['role'] == 'manager' and (data.action == 'delete' or data.role != 'manager'):
-            remaining = connection.execute('''SELECT count(*) AS count FROM attendance_employee e
-                JOIN auth_user u ON u.id=e.user_id WHERE e.is_active AND e.role='manager'
-                AND u.is_active AND e.id<>%s''', [target['id']]).fetchone()['count']
-            if not remaining:
-                raise HTTPException(409, 'At least one active Manager account must remain')
-        if data.action == 'update' and data.role == 'manager' and not connection.execute(
-                'SELECT id FROM auth_user WHERE id=%s AND is_active', [target['user_id']]).fetchone():
-            raise HTTPException(409, 'An active linked account is required before granting Manager authority')
-        if data.action == 'update' and not target['recognition_enabled'] and (
-                target['role'] != 'manager' or data.role != 'manager'):
-            raise HTTPException(409, 'The password-provisioned Manager must enroll a face before changing role')
         if data.action == 'update' and data.embedding is not None and (
                 target['recognition_enabled'] or connection.execute('''SELECT 1 FROM attendance_facetemplate
                     WHERE employee_id=%s LIMIT 1''', [target['id']]).fetchone()):
             raise HTTPException(409, 'Profile edits cannot replace an existing face template')
         if data.action == 'delete':
-            if (session['purpose'] != 'delete' or session['target_id'] != data.employee_id or
+            if data.delete_proof is not None and (
+                    session['purpose'] != 'delete' or session['target_id'] != data.employee_id or
                     session['target_version'] != data.expected_version or session['challenge_expires_at'] <= now or
                     not session['delete_proof_hash'] or not secrets.compare_digest(session['delete_proof_hash'], digest(data.delete_proof))):
-                raise HTTPException(401, 'Deletion requires fresh face reauthentication for this exact version')
-            connection.execute('''UPDATE attendance_employee SET is_active=FALSE, version=version+1 WHERE id=%s''', [target['id']])
-            connection.execute('UPDATE attendance_facetemplate SET is_active=FALSE WHERE employee_id=%s AND is_active', [target['id']])
+                raise HTTPException(401, 'Deletion proof is invalid for this employee version')
             connection.execute('UPDATE attendance_employeeactivity SET valid_to=%s WHERE employee_id=%s AND valid_to IS NULL',
                                [now, target['id']])
+            connection.execute('''UPDATE attendance_employee SET is_active=FALSE, version=version+1 WHERE id=%s''', [target['id']])
+            connection.execute('UPDATE attendance_facetemplate SET is_active=FALSE WHERE employee_id=%s AND is_active', [target['id']])
             if target['user_id']:
                 connection.execute('UPDATE auth_user SET is_active=FALSE WHERE id=%s', [target['user_id']])
             connection.execute("UPDATE attendance_devicemanagersession SET delete_proof_hash='',challenge_hash='' WHERE device_id=%s", [data.device_id])
@@ -352,11 +349,14 @@ def change_employee(data, database_url, expected_device, fingerprint_key, thresh
             connection.execute('''INSERT INTO attendance_facetemplate
                 (employee_id,model,dimensions,embedding,version,is_active,created_at)
                 VALUES (%s,%s,512,%s,1,TRUE,%s)''', [target['id'], model, vector, now])
-        _, revision = publish_locked_gallery(connection, threshold, margin, model=model)
+        try:
+            _, revision = publish_locked_gallery(connection, threshold, margin, model=model)
+        except ValueError as exc:
+            raise HTTPException(409, 'The change would make the configured gallery incomplete') from exc
         result = {'operation_id': data.operation_id, 'employee_id': data.employee_id, 'version': version,
                   'status': 'committed', 'gallery_revision': revision, 'cache_applied': False}
         connection.execute('''INSERT INTO attendance_manageroperation
-            (operation_id,device_id,manager_id,content_hash,result,created_at) VALUES (%s,%s,%s,%s,%s,%s)''',
-            [data.operation_id, data.device_id, manager['id'], content_hash, Jsonb(result), now])
+            (operation_id,device_id,manager_id,admin_id,content_hash,result,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s)''',
+            [data.operation_id, data.device_id, session['manager_id'], session['admin_id'], content_hash, Jsonb(result), now])
         touch(connection, data.device_id, now, model=model)
     return result

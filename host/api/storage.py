@@ -6,6 +6,7 @@ from fastapi import HTTPException
 import psycopg
 
 from host.gallery.database import FaceDatabase
+from .detections import journal_receipt, set_ingest_deadlines
 
 
 def check_storage(database_url):
@@ -13,7 +14,7 @@ def check_storage(database_url):
         connection.execute('SELECT event_id, event_type, result FROM hybrid_events LIMIT 0')
 
 
-def store_event(data, database_path, database_url):
+def store_event(data, database_path, database_url, media_root=None, receipt=None):
     result = data.get('result', 'recognized')
     if (result == 'recognized') != bool(data['employee_id']):
         raise HTTPException(400, 'Recognized requires Employee ID; Unknown requires an empty Employee ID')
@@ -36,8 +37,10 @@ def store_event(data, database_path, database_url):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     try:
-        with psycopg.connect(database_url, connect_timeout=5) as connection:
-            connection.execute("SET LOCAL statement_timeout = '5s'")
+        if receipt is not None:
+            journal_receipt(media_root, receipt)
+        with psycopg.connect(database_url, connect_timeout=3) as connection:
+            set_ingest_deadlines(connection)
             connection.execute('''INSERT INTO hybrid_events
                 (event_id, device_id, employee_id, employee_name, result, source, event_type, similarity,
                  gallery_revision, detected_at, received_at, payload)
@@ -49,6 +52,8 @@ def store_event(data, database_path, database_url):
             if existing[0]!=payload:
                 raise HTTPException(409,'Event ID conflict')
         # Leaving the connection context commits; never ACK before it succeeds.
-    except psycopg.Error as exc:
+    except (psycopg.errors.QueryCanceled, psycopg.errors.TransactionTimeout, psycopg.errors.ConnectionTimeout) as exc:
+        raise HTTPException(504, 'Attendance save timed out; retain the queued event') from exc
+    except (psycopg.Error, OSError) as exc:
         raise HTTPException(503,'Attendance storage unavailable') from exc
     return {'ack':data['event_id']}

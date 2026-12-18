@@ -65,9 +65,19 @@ class GallerySnapshot(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class LocalAdmin(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.PROTECT)
+    legacy_employee = models.OneToOneField(Employee, null=True, blank=True, on_delete=models.PROTECT,
+                                           related_name='manager_account')
+
+    class Meta:
+        db_table = 'attendance_manager'
+
+
 class DeviceManagerSession(models.Model):
     device_id = models.CharField(max_length=63, primary_key=True)
     manager = models.ForeignKey(Employee, null=True, on_delete=models.PROTECT)
+    admin = models.ForeignKey(LocalAdmin, null=True, on_delete=models.PROTECT)
     token_hash = models.CharField(max_length=64, blank=True)
     auth_model = models.CharField(max_length=32, db_default=LEGACY_MODEL)
     expires_at = models.DateTimeField()
@@ -87,7 +97,8 @@ class DeviceManagerSession(models.Model):
 class ManagerOperation(models.Model):
     operation_id = models.CharField(max_length=96, primary_key=True)
     device_id = models.CharField(max_length=63)
-    manager = models.ForeignKey(Employee, on_delete=models.PROTECT)
+    manager = models.ForeignKey(Employee, null=True, on_delete=models.PROTECT)
+    admin = models.ForeignKey(LocalAdmin, null=True, on_delete=models.PROTECT)
     content_hash = models.CharField(max_length=64)
     result = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -117,6 +128,7 @@ class Event(models.Model):
     image_key = models.CharField(max_length=160, blank=True, default='', db_default='')
     image_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     image_deleted_at = models.DateTimeField(null=True, blank=True)
+    attendance_exclusion = models.CharField(max_length=32, blank=True, default='', db_default='')
 
     class Meta:
         db_table = 'hybrid_events'

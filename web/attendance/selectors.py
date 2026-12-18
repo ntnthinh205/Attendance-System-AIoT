@@ -130,7 +130,7 @@ def canonical_attendance(data, actor, manager=False):
     day_stamps = {}
     if employees:
         for identity_id, emp_code, detected_at in (
-            Event.objects.filter(result='recognized', detected_at__gte=start, detected_at__lt=end)
+            Event.objects.filter(result='recognized', attendance_exclusion='', detected_at__gte=start, detected_at__lt=end)
             .filter(Q(identity__in=employees) | Q(employee_id__in=employee_pk_by_code.keys()))
             .order_by('detected_at', 'event_id')
             .values_list('identity_id', 'employee_id', 'detected_at')
@@ -162,7 +162,7 @@ def employee_day_detections(employee, day, now=None):
     start = datetime.combine(day, time.min, LOCAL_TZ)
     end = datetime.combine(day + timedelta(days=1), time.min, LOCAL_TZ)
     items = list(
-        Event.objects.filter(result='recognized', detected_at__gte=start, detected_at__lt=end)
+        Event.objects.filter(result='recognized', attendance_exclusion='', detected_at__gte=start, detected_at__lt=end)
         .filter(Q(identity=employee) | Q(employee_id=employee.employee_id))
         .order_by('detected_at', 'event_id')
     )
@@ -223,7 +223,7 @@ def employee_day_sessions(employee, day, now=None):
     start = datetime.combine(day, time.min, LOCAL_TZ)
     end = datetime.combine(day + timedelta(days=1), time.min, LOCAL_TZ)
     day_events = list(
-        Event.objects.filter(result='recognized', detected_at__gte=start, detected_at__lt=end)
+        Event.objects.filter(result='recognized', attendance_exclusion='', detected_at__gte=start, detected_at__lt=end)
         .filter(Q(identity=employee) | Q(employee_id=employee.employee_id))
         .order_by('detected_at', 'event_id')
     )

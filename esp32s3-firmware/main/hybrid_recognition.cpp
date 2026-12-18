@@ -173,17 +173,23 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
     if (content_type) esp_http_client_set_header(client,"Content-Type",content_type);
     esp_http_client_set_method(client,count ? HTTP_METHOD_POST:HTTP_METHOD_GET);
     size_t total=0; for(size_t i=0;i<count;++i) total+=parts[i].size;
+    const int64_t deadline=started+static_cast<int64_t>(timeout_ms)*1000;
+    auto set_remaining_timeout=[&]() {
+        const int64_t remaining=deadline-esp_timer_get_time();
+        if(remaining<=0) return false;
+        esp_http_client_set_timeout_ms(client,(remaining+999)/1000);
+        return true;
+    };
     stage="open";
     esp_err_t opened=total<=65536 ? esp_http_client_open(client,total):ESP_ERR_INVALID_SIZE;
     last_result=opened;
     bool ok=opened==ESP_OK;
     bool timed_out=opened==ESP_ERR_HTTP_CONNECTING || opened==ESP_ERR_HTTP_EAGAIN;
-    int64_t deadline=esp_timer_get_time()+static_cast<int64_t>(timeout_ms)*1000;
     if(ok) stage="write";
     for(size_t i=0;ok && i<count;++i) {
         size_t sent=0;
         while(sent<parts[i].size) {
-            if(esp_timer_get_time()>deadline) { timed_out=true; last_result=-ESP_ERR_HTTP_EAGAIN; ok=false; break; }
+            if(!set_remaining_timeout()) { timed_out=true; last_result=-ESP_ERR_HTTP_EAGAIN; ok=false; break; }
             // Keep TLS records small. A manager enrollment body is about 10 KiB
             // because it contains the 512-value embedding; writing it in one call
             // can make the ESP32 crypto backend fail before any body bytes go out.
@@ -200,6 +206,7 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
             total_sent+=written;
         }
     }
+    if(ok && !set_remaining_timeout()) { ok=false; timed_out=true; }
     if(ok) {
         stage="response_headers";
         int64_t expected=esp_http_client_fetch_headers(client);
@@ -215,15 +222,24 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
             auto *buffer=static_cast<char *>(heap_caps_malloc(expected+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
             if(buffer) {
                 stage="response_body";
-                int received=esp_http_client_read_response(client,buffer,expected);
-                last_result=received;
+                int received=0;
+                while(received<expected) {
+                    if(!set_remaining_timeout()) { timed_out=true; break; }
+                    int bytes=esp_http_client_read(client,buffer+received,std::min<int64_t>(1024,expected-received));
+                    last_result=bytes;
+                    if(bytes<=0) {
+                        timed_out=bytes==-ESP_ERR_HTTP_EAGAIN || esp_timer_get_time()>=deadline;
+                        break;
+                    }
+                    received+=bytes;
+                }
                 ok=received==expected;
                 if(ok) { buffer[received]=0; *response=buffer; *size=received; error="none"; }
                 else free(buffer);
             } else { ok=false; error="memory"; }
         } else ok=false;
         if(expected>=0 && (!success_status || static_cast<size_t>(expected)>limit)) {
-            error=status==409 ? "id_conflict":status==429 ? "rate_limited":status==401 || status==403 ? "auth":
+            error=status==504 ? "timeout":status==409 ? "id_conflict":status==429 ? "rate_limited":status==401 || status==403 ? "auth":
                   status>=500 ? "server":status>=400 ? "data":"protocol";
             ESP_LOGW(TAG,"Request %s HTTP %d (%s)",path,status,error.c_str());
         }
@@ -249,7 +265,7 @@ bool request_parts_unlocked(const char *path,const BodyPart *parts,size_t count,
 bool request_parts(const char *path,const BodyPart *parts,size_t count,const char *content_type,
                    char **response,int *size,size_t limit,std::string &error,int timeout_ms=1500) {
     if(!http_request_mutex) { error="memory"; return false; }
-    xSemaphoreTake(http_request_mutex,portMAX_DELAY);
+    if(xSemaphoreTake(http_request_mutex,pdMS_TO_TICKS(timeout_ms))!=pdTRUE) { error="timeout"; return false; }
     const bool ok=request_parts_unlocked(path,parts,count,content_type,response,size,limit,error,timeout_ms);
     xSemaphoreGive(http_request_mutex);
     return ok;
@@ -287,15 +303,18 @@ void sync_time() {
     }
     cJSON_Delete(body);
 }
-void sync_gallery() {
-    if (EDGE_MODEL_EVALUATION) return;
+bool sync_gallery() {
+    if (EDGE_MODEL_EVALUATION) return false;
     xSemaphoreTake(gallery_mutex,portMAX_DELAY);
     char *data=nullptr; int length=0;
-    if (!request("/v2/gallery",nullptr,&data,&length,MAX_GALLERY)) { xSemaphoreGive(gallery_mutex); return; }
+    if (!request("/v2/gallery",nullptr,&data,&length,MAX_GALLERY)) { xSemaphoreGive(gallery_mutex); return false; }
+    bool applied=false;
     if (complete_gallery(reinterpret_cast<uint8_t *>(data),length)) {
         xSemaphoreTake(state_mutex,portMAX_DELAY);
-        if ((!gallery || memcmp(data+8,gallery+8,64)) && storage_ready &&
+        applied=gallery && !memcmp(data+8,gallery+8,64);
+        if (!applied && storage_ready &&
             nvs_set_blob(storage,"gallery",data,length)==ESP_OK && nvs_commit(storage)==ESP_OK) {
+            applied=true;
             free(gallery); gallery=reinterpret_cast<uint8_t *>(data); gallery_size=length; data=nullptr;
             ESP_LOGI(TAG,"Gallery updated and persisted");
         }
@@ -303,6 +322,7 @@ void sync_gallery() {
     }
     free(data);
     xSemaphoreGive(gallery_mutex);
+    return applied;
 }
 bool apply_manager_gallery(const char *revision) {
     sync_gallery();
@@ -358,7 +378,7 @@ bool sync_image_event() {
                       {jpeg,event.jpeg_size},{reinterpret_cast<const uint8_t *>(last.data()),last.size()}};
     std::string content_type="multipart/form-data; boundary="+boundary, error;
     char *response=nullptr; int length=0;
-    bool ok=request_parts("/api/edge/detections",parts,5,content_type.c_str(),&response,&length,512,error);
+    bool ok=request_parts("/api/edge/detections",parts,5,content_type.c_str(),&response,&length,512,error,12000);
     const int64_t response_us=esp_timer_get_time();
     cJSON *ack=ok ? cJSON_Parse(response):nullptr; free(response);
     const char *ack_id=string_field(ack,"detection_id"), *status=string_field(ack,"status");
@@ -369,8 +389,10 @@ bool sync_image_event() {
         xSemaphoreGive(state_mutex);
         if(!ok) error="protocol";
     } else if(error=="none") error="protocol";
+    const auto *exclusion=string_field(ack,"attendance_exclusion");
+    const bool excluded=ok && exclusion && !strcmp(exclusion,"inactive_employee");
     cJSON_Delete(ack);
-    set_sync_state(ok ? "none":error,ok ? event.id:"");
+    set_sync_state(excluded ? "inactive_employee":ok ? "none":error,ok ? event.id:"");
     if(ok) {
         ESP_LOGI(TAG,"Detection %s committed ack_us=%" PRId64 " pending_ahead=%u",
                  event.id,response_us-event.created_us,static_cast<unsigned>(event.pending_ahead));
@@ -380,25 +402,44 @@ bool sync_image_event() {
     return ok;
 }
 void network_worker(void *) {
-    int64_t gallery_at=0, sync_at=0, clock_at=0;
+    int64_t gallery_at=0, gallery_fallback_at=0, sync_at=0, legacy_at=0, clock_at=0;
+    std::string gallery_generation;
     while(true) {
         int64_t now=esp_timer_get_time();
         if(connected()) {
             if(!clock_ready() && now>=clock_at) { clock_at=now+5000000; sync_time(); }
+            if(!EDGE_MODEL_EVALUATION && now>=gallery_at) {
+                char *generation=nullptr; int length=0;
+                const bool current=request("/v2/gallery/generation",nullptr,&generation,&length,24) && length>0;
+                if((current && gallery_generation!=generation) || now>=gallery_fallback_at) {
+                    if(sync_gallery() && current) gallery_generation=generation;
+                    gallery_fallback_at=esp_timer_get_time()+30000000;
+                }
+                free(generation);
+                gallery_at=esp_timer_get_time()+3000000;
+            }
             xSemaphoreTake(state_mutex,portMAX_DELAY);
-            int legacy=events ? cJSON_GetArraySize(events):0;
-            const bool upload=(legacy>0 || image_events.size()>0) && now>=sync_at;
+            now=esp_timer_get_time();
+            const bool legacy=events && cJSON_GetArraySize(events)>0 && now>=legacy_at;
+            const bool upload=legacy || (now>=sync_at && image_events.select_due(now));
             syncing_events=upload;
             xSemaphoreGive(state_mutex);
             if(upload) {
-                bool ok=legacy>0 ? sync_legacy_event():sync_image_event();
+                const bool ok=legacy ? sync_legacy_event():sync_image_event();
                 xSemaphoreTake(state_mutex,portMAX_DELAY);
                 syncing_events=false;
-                bool terminal=last_sync_error=="auth" || last_sync_error=="data" || last_sync_error=="id_conflict";
+                const auto completed=esp_timer_get_time();
+                const bool rejected=last_sync_error=="data" || last_sync_error=="id_conflict";
+                const bool auth_failed=last_sync_error=="auth";
+                if(legacy) {
+                    legacy_at=completed+(ok ? 2000000:30000000);
+                } else {
+                    if(rejected) image_events.defer_head(completed+30000000);
+                    sync_at=completed+(auth_failed ? 30000000:2000000);
+                    if(last_sync_error=="inactive_employee") gallery_at=0;
+                }
                 xSemaphoreGive(state_mutex);
-                sync_at=esp_timer_get_time()+(ok ? 2000000:terminal ? 30000000:2000000);
             }
-            if(now>=gallery_at) { gallery_at=now+30000000; sync_gallery(); }
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -441,6 +482,7 @@ void emit_device_status() {
     cJSON *output=cJSON_CreateObject();
     if(output) {
         cJSON_AddStringToObject(output,"device_id",device_id.c_str());
+        cJSON_AddStringToObject(output,"device_name",EDGE_DEVICE_NAME);
         cJSON_AddBoolToObject(output,"wifi",wifi);
         cJSON_AddBoolToObject(output,"syncing_events",syncing_events);
         cJSON_AddBoolToObject(output,"clock_ready",clock_ready());

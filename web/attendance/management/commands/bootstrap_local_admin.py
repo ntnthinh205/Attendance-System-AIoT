@@ -9,9 +9,10 @@ from attendance.identity import bootstrap_local_admin
 
 
 class Command(BaseCommand):
-    help = 'Provision the local non-staff Manager account before its first face is enrolled.'
+    help = 'Provision an independent local admin account.'
 
     def add_arguments(self, parser):
+        parser.add_argument('--username', default='admin')
         parser.add_argument('--generate-password', action='store_true',
                             help='Generate and display a one-time random password after a successful commit')
 
@@ -22,16 +23,15 @@ class Command(BaseCommand):
                 password = getpass('New local admin password: ')
                 if not password or password != getpass('Confirm password: '):
                     raise CommandError('Passwords are empty or do not match')
-            employee = bootstrap_local_admin(password)
+            admin = bootstrap_local_admin(password, options['username'])
         except (ValueError, ValidationError) as exc:
             raise CommandError(str(exc)) from exc
         except IntegrityError as exc:
-            raise CommandError('Admin account or identity conflicts; provisioning was rolled back') from exc
+            raise CommandError('Admin account conflicts; provisioning was rolled back') from exc
         finally:
             if not options['generate_password']:
                 password = None
-        self.stdout.write(f'Local Manager created: {employee.employee_id} / admin')
+        self.stdout.write(f'Local Manager created: {admin.user.username}')
         if options['generate_password']:
             self.stdout.write(f'One-time password (save it now): {password}')
             password = None
-        self.stdout.write('This account is non-staff and must enroll its face in Local Manager Mode.')

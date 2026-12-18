@@ -59,6 +59,8 @@ class IdentityTests(TestCase):
         self.assertEqual(Employee.objects.filter(role='manager').count(), 0)
         manager = bootstrap_manager(self.person['id'], user.username)
         self.assertEqual(manager.role, 'manager')
+        self.assertIsNone(manager.user_id)
+        self.assertEqual(manager.manager_account.user_id, user.pk)
         self.assertEqual(bootstrap_manager(self.person['id'], user.username).pk, manager.pk)
         user.refresh_from_db()
         self.assertEqual(user.password, original_password)
@@ -89,14 +91,14 @@ class IdentityTests(TestCase):
         import_face_gallery(self.path)
         manager=bootstrap_manager(self.person['id'],'boss',password='Synthetic-bootstrap-secret-739215!')
         self.assertEqual(manager.role,'manager')
-        self.assertTrue(manager.user.check_password('Synthetic-bootstrap-secret-739215!'))
-        self.assertFalse(manager.user.is_staff)
-        self.assertFalse(manager.user.is_superuser)
-        original=manager.user.password
+        self.assertTrue(manager.manager_account.user.check_password('Synthetic-bootstrap-secret-739215!'))
+        self.assertFalse(manager.manager_account.user.is_staff)
+        self.assertFalse(manager.manager_account.user.is_superuser)
+        original=manager.manager_account.user.password
         with self.assertRaises(ValueError):
             bootstrap_manager(self.person['id'],'boss',password='Different-bootstrap-secret-81235!')
-        manager.user.refresh_from_db()
-        self.assertEqual(manager.user.password,original)
+        manager.manager_account.user.refresh_from_db()
+        self.assertEqual(manager.manager_account.user.password,original)
 
     def test_invalid_bootstrap_password_creates_no_orphan_account_or_manager(self):
         import_face_gallery(self.path)
@@ -109,13 +111,11 @@ class IdentityTests(TestCase):
         import_face_gallery(self.path)
         password='Synthetic-local-admin-secret-203941!'
         admin=bootstrap_local_admin(password)
-        self.assertEqual((admin.employee_id,admin.role,admin.recognition_enabled),
-                         ('initial-manager','manager',False))
-        self.assertFalse(admin.templates.exists())
         self.assertTrue(admin.user.check_password(password))
         self.assertFalse(admin.user.is_staff)
         self.assertFalse(admin.user.is_superuser)
-        self.assertEqual(admin.activity.count(),1)
+        self.assertFalse(Employee.objects.filter(user=admin.user).exists())
+        with self.assertRaisesRegex(ValueError,'Employee account'):
+            bootstrap_manager(self.person['id'], admin.user.username)
         with self.assertRaisesRegex(ValueError,'already exists'):
             bootstrap_local_admin('Another-local-admin-secret-834190!')
-        self.assertEqual(Employee.objects.filter(employee_id='initial-manager').count(),1)
