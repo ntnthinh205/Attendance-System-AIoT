@@ -21,7 +21,7 @@ from .exports import attendance_csv
 from .forms import CorrectionForm, DecisionForm, EditForm, event_filter
 from .models import Attendance, Correction, Employee, Event
 from .permissions import actor_employee
-from .selectors import LOCAL_TZ, canonical_attendance, filtered_events, person
+from .selectors import LOCAL_TZ, canonical_attendance, correction_day_sessions, employee_day_detections, employee_day_sessions, filtered_events, person
 from .services import AttendanceConflict, decide_correction, direct_edit, submit_correction
 
 
@@ -130,8 +130,9 @@ def _detail_page(request, actor, employee, row, form, status=200):
                            'old_in': entry.old_value.get('effective_in'), 'old_out': entry.old_value.get('effective_out'),
                            'new_in': entry.new_value.get('effective_in'), 'new_out': entry.new_value.get('effective_out'),
                            'at': timezone.localtime(entry.edited_at, LOCAL_TZ)})
+    sessions = employee_day_sessions(employee, row['date'])
     return _page(request, actor, 'frontend/detail.html', {'title': 'Chi tiết điểm danh', 'section': 'attendance',
-                  'row': row, 'form': form, 'audits': audits}, status)
+                  'row': row, 'form': form, 'audits': audits, 'sessions': sessions}, status)
 
 
 @never_cache
@@ -235,8 +236,11 @@ def _correction_page(request, actor, proposal, form=None, status=200):
         form = DecisionForm(initial={'action': 'approve', 'approved_in': _clock(proposal.proposed_in),
                                      'approved_out': _clock(proposal.proposed_out), 'decision_reason': proposal.reason,
                                      'expected_version': row['version']})
+    detections = employee_day_detections(employee, proposal.work_date)
+    sessions = correction_day_sessions(employee, proposal.work_date, proposal.proposed_in, proposal.proposed_out)
     return _page(request, actor, 'frontend/correction_detail.html', {'title': 'Xử lý yêu cầu hiệu chỉnh',
-                  'section': 'corrections', 'item': _correction_item(proposal), 'row': row, 'form': form}, status)
+                  'section': 'corrections', 'item': _correction_item(proposal), 'row': row, 'form': form,
+                  'detections': detections, 'sessions': sessions}, status)
 
 
 @never_cache
